@@ -1,0 +1,6 @@
+build/
+dist/
+recordings/
+.DS_Store
+*.xcuserdata
+DerivedData/
