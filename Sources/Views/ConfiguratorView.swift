@@ -1508,16 +1508,14 @@ struct ConfiguratorView: View {
     private var licenseBannerColor: Color {
         switch licenseManager.status {
         case .licensed: return .green
-        case .trial: return .indigo
-        case .trialExpired: return .orange
+        case .unlicensed: return .indigo
         }
     }
 
     private var licenseBannerSymbol: String {
         switch licenseManager.status {
         case .licensed: return "checkmark.seal.fill"
-        case .trial: return "sparkles"
-        case .trialExpired: return "key.fill"
+        case .unlicensed: return "key.fill"
         }
     }
 
@@ -1525,10 +1523,8 @@ struct ConfiguratorView: View {
         switch licenseManager.status {
         case .licensed:
             return "Thank you for supporting YF Apps! All PrismDock features are unlocked on \(licenseManager.machineDisplayName)."
-        case .trial(let days):
-            return "Full-featured \(LicenseStorefrontConfig.trialDurationDays)-day trial active (\(days) day\(days == 1 ? "" : "s") remaining). One-time purchase—no subscriptions."
-        case .trialExpired:
-            return "Your free trial has ended. Enter a license key below or grab a one-time license to continue."
+        case .unlicensed:
+            return "Enter your Polar.sh license key below to activate PrismDock on \(licenseManager.machineDisplayName), or purchase a one-time license."
         }
     }
 

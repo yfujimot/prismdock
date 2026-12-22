@@ -7,7 +7,7 @@ A native SwiftUI + AppKit segmented macOS Dock by **YF Apps** (`com.yfapps.prism
 - **Active Sessions & Recency Sorting:** Prioritizes frontmost apps and active on-screen windows via CoreGraphics + Spotlight `kMDItemLastUsedDate`.
 - **Spatial Intelligence:** *Smart Dodge* auto-tucks into an icon-only colored pill on window overlap; *Reserve Space* keeps regular windows clear via macOS Accessibility; *1-click Minimize/Restore*.
 - **Living Surfaces & Tag Studio:** 120Hz GPU-composited rotating aurora solid gradients, Liquid Glass + Gradient, Regular/Clear Liquid Glass, plus per-segment tag visibility, alignment, font family, and pill styles.
-- **Direct-Sale Licensing:** 7-day full free trial + built-in license activation, daily validation, and per-Mac slot deactivation supporting **Polar.sh** (default), **Gumroad**, and offline **YF Apps Direct Keys**.
+- **Direct-Sale Licensing:** One-time purchase (no subscriptions) with built-in license activation, daily validation, and per-Mac slot deactivation supporting **Polar.sh** (default), **Gumroad**, and offline **YF Apps Direct Keys**.
 
 ## Build, Sign, Notarize & Package DMG
 

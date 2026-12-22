@@ -1139,8 +1139,10 @@
   /* Pricing Section */
   .pricing-grid {
     display: grid;
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 18px;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    max-width: 780px;
+    margin: 0 auto;
+    gap: 22px;
     align-items: stretch;
   }
 
@@ -1396,8 +1398,8 @@
       </p>
 
       <div class="hero-actions">
-        <a class="btn btn-primary" href="https://github.com/yfujimot/prismdock/releases/latest/download/PrismDock-1.0.0.dmg">Download DMG (v1.0.0)</a>
-        <a class="btn btn-ghost" href="#pricing">One-Time Pricing — $14.99</a>
+        <a class="btn btn-primary" href="#pricing">Get PrismDock — $14.99</a>
+        <a class="btn btn-ghost" href="#demo">Play With Live Dock ↓</a>
       </div>
 
       <div style="display:flex;align-items:center;justify-content:center;gap:14px;flex-wrap:wrap;margin-top:18px;font-size:12.5px;color:var(--text-dim);">
@@ -1670,11 +1672,11 @@
   <!-- SLEEK NATIVE SPEC RIBBON -->
   <div class="container">
     <div class="spec-ribbon">
-      <div class="spec-badge"><span>◆</span> Swift 6 &amp; SwiftUI</div>
-      <div class="spec-badge"><span>◆</span> macOS 26/27 Liquid Glass</div>
-      <div class="spec-badge"><span>◆</span> 120Hz Core Animation Aurora</div>
-      <div class="spec-badge"><span>◆</span> 0% Native Dock Interference</div>
-      <div class="spec-badge"><span>◆</span> Full Xcode Project</div>
+      <div class="spec-badge"><span>◆</span> Native SwiftUI &amp; AppKit</div>
+      <div class="spec-badge"><span>◆</span> macOS 26+ Liquid Glass</div>
+      <div class="spec-badge"><span>◆</span> 120Hz GPU Aurora</div>
+      <div class="spec-badge"><span>◆</span> Zero Native Dock Edits</div>
+      <div class="spec-badge"><span>◆</span> Instant DMG Install</div>
     </div>
   </div>
 
@@ -1690,21 +1692,6 @@
       </div>
 
       <div class="pricing-grid">
-        <div class="price-card">
-          <div>
-            <div class="price-tier">7-Day Full Trial</div>
-            <div class="price-amount"><strong>$0</strong><span>for 7 days</span></div>
-            <p class="price-sub">Test every segment, aurora surface, Smart Dodge, and typography preset on your Mac.</p>
-            <ul class="price-list">
-              <li>All features unlocked for 7 days</li>
-              <li>Zero credit card required</li>
-              <li>Native macOS Dock untouched</li>
-              <li>Direct DMG download (macOS 26+)</li>
-            </ul>
-          </div>
-          <a class="btn btn-ghost" style="width:100%;" href="https://github.com/yfujimot/prismdock/releases/latest/download/PrismDock-1.0.0.dmg">Download Free Trial (.dmg)</a>
-        </div>
-
         <div class="price-card featured">
           <span class="price-popular">Most Popular</span>
           <div>
@@ -1740,7 +1727,7 @@
       </div>
 
       <div class="price-note">
-        Built &amp; published by <strong>YF Apps</strong> · Instant automated license fulfillment · Move your license between Macs anytime in Settings → License.
+        Already have a license? <a href="https://github.com/yfujimot/prismdock/releases/latest/download/PrismDock-1.0.0.dmg" style="color:#a78bfa;text-decoration:underline;">Download PrismDock</a> · Built &amp; published by <strong>YF Apps</strong>
       </div>
     </div>
   </section>
@@ -1750,14 +1737,10 @@
     <div class="container">
       <div class="cta-box">
         <h2>A Dock that works with your flow—not against it.</h2>
-        <p>Download <strong>PrismDock-1.0.0.dmg</strong> now for a 7-day free trial—or open <strong>PrismDock.xcodeproj</strong> in Xcode. Your original macOS Dock stays completely untouched.</p>
+        <p>Grab a one-time license key for instant delivery, then download and drag PrismDock into Applications. Your original macOS Dock stays completely untouched.</p>
         <div class="hero-actions">
-          <a class="btn btn-primary" href="https://github.com/yfujimot/prismdock/releases/latest/download/PrismDock-1.0.0.dmg">Download PrismDock v1.0.0 (.dmg)</a>
-          <a class="btn btn-ghost" href="#pricing">View One-Time Pricing</a>
-        </div>
-        <div class="cmd-box">
-          <code id="buildCmd">xcodebuild -project PrismDock.xcodeproj -scheme PrismDock -configuration Release build</code>
-          <button class="copy-btn" id="copyBtn">Copy</button>
+          <a class="btn btn-primary" href="#pricing">Buy One-Time License — $14.99</a>
+          <a class="btn btn-ghost" href="https://github.com/yfujimot/prismdock/releases/latest/download/PrismDock-1.0.0.dmg">Download DMG</a>
         </div>
       </div>
     </div>
@@ -1778,13 +1761,10 @@
     </div>
     <h3 id="checkoutPlanTitle">Solo Mac ($14.99 one-time)</h3>
     <p>
-      Connect your Polar.sh (or Gumroad) checkout URL in <code>CHECKOUT_URLS</code> inside <code>index.html</code> to accept live payments with <strong>100% automated license key generation &amp; email delivery</strong>.
-    </p>
-    <p style="font-size:12.5px;color:var(--text-dim);">
-      In the meantime, you can download the full 7-day trial DMG right now and test activation in <strong>PrismDock → Settings → License</strong>.
+      Checkout is powered by Polar.sh with <strong>100% automated license key generation &amp; email delivery</strong>.
     </p>
     <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:4px;">
-      <a class="btn btn-primary" style="flex:1;" href="https://github.com/yfujimot/prismdock/releases/latest/download/PrismDock-1.0.0.dmg">Download DMG Free Trial</a>
+      <a class="btn btn-primary" style="flex:1;" href="https://github.com/yfujimot/prismdock/releases/latest/download/PrismDock-1.0.0.dmg">Download DMG</a>
       <button class="btn btn-ghost" id="closeCheckoutModal2">Close</button>
     </div>
   </div>
@@ -2407,15 +2387,6 @@
   });
   checkoutModal?.addEventListener("click", (e) => {
     if (e.target === checkoutModal) checkoutModal.classList.remove("open");
-  });
-
-  // Copy build command
-  document.getElementById("copyBtn").addEventListener("click", () => {
-    const cmd = document.getElementById("buildCmd").textContent;
-    if (navigator.clipboard) navigator.clipboard.writeText(cmd).catch(() => {});
-    const btn = document.getElementById("copyBtn");
-    btn.textContent = "Copied!";
-    setTimeout(() => { btn.textContent = "Copy"; }, 1800);
   });
 
   // Real 60fps Capture Video Controls & Live Phase Sync

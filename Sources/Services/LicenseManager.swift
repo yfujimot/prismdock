@@ -21,31 +21,25 @@ enum LicenseProvider: String, Codable, CaseIterable, Identifiable, Sendable {
 }
 
 enum LicenseStatus: Equatable {
-    case trial(daysRemaining: Int)
     case licensed(planName: String, maskedKey: String, provider: LicenseProvider)
-    case trialExpired
+    case unlicensed
 
     var isUnlocked: Bool {
-        switch self {
-        case .trial, .licensed: return true
-        case .trialExpired: return false
-        }
+        if case .licensed = self { return true }
+        return false
     }
 
     var badgeText: String {
         switch self {
-        case .trial(let days):
-            return days == 1 ? "Trial · 1 day left" : "Trial · \(days) days left"
         case .licensed(let plan, _, _):
             return "\(plan) Licensed"
-        case .trialExpired:
-            return "Trial Ended · Activate"
+        case .unlicensed:
+            return "Activation Required"
         }
     }
 }
 
 struct StoredLicenseState: Codable {
-    var firstLaunchDate: Date
     var licenseKey: String?
     var provider: LicenseProvider?
     var instanceID: String?
@@ -56,15 +50,12 @@ struct StoredLicenseState: Codable {
 }
 
 struct LicenseStorefrontConfig {
-    /// Polar.sh is the default Merchant of Record & automated license key provider.
-    /// Paste your Polar Organization UUID and Checkout Link URLs below once created at https://polar.sh.
     static let defaultProvider: LicenseProvider = .polar
     static let polarOrganizationID: String = "c37c6887-262a-4e57-9610-9107b15d7554"
     static let gumroadProductID: String = ""
     static let pricingPageURL = URL(string: "https://prismdock-yf.netlify.app/#pricing")!
     static let soloCheckoutURL = URL(string: "https://buy.polar.sh/polar_cl_5ryDiyyIMJvCtjELaA1JHfo4NzHo6zv3gQ72B4btwbd")!
     static let proCheckoutURL = URL(string: "https://buy.polar.sh/polar_cl_fbB6j2mCCKUvUujMolU4FjRQOPcWSAstcLLKA0Q7FwJ")!
-    static let trialDurationDays: Int = 7
 }
 
 @MainActor
@@ -72,7 +63,7 @@ struct LicenseStorefrontConfig {
 final class LicenseManager {
     static let shared = LicenseManager()
 
-    var status: LicenseStatus = .trial(daysRemaining: LicenseStorefrontConfig.trialDurationDays)
+    var status: LicenseStatus = .unlicensed
     var isProcessing: Bool = false
     var statusMessage: String?
     var lastError: String?
@@ -94,12 +85,11 @@ final class LicenseManager {
            let decoded = try? JSONDecoder().decode(StoredLicenseState.self, from: data) {
             self.stored = decoded
         } else {
-            self.stored = StoredLicenseState(firstLaunchDate: Date())
+            self.stored = StoredLicenseState()
             persist()
         }
         recomputeStatus()
 
-        // Silently re-validate active Polar licenses in the background once per day (offline-tolerant)
         Task {
             await revalidateIfNeeded()
         }
@@ -142,15 +132,7 @@ final class LicenseManager {
         self.activeKeyMasked = nil
         self.activeProvider = nil
         self.customerEmail = nil
-
-        let elapsed = Date().timeIntervalSince(stored.firstLaunchDate)
-        let daysElapsed = Int(elapsed / 86400)
-        let remaining = max(0, LicenseStorefrontConfig.trialDurationDays - daysElapsed)
-        if remaining > 0 {
-            self.status = .trial(daysRemaining: remaining)
-        } else {
-            self.status = .trialExpired
-        }
+        self.status = .unlicensed
     }
 
     func activate(rawKey: String, preferredProvider: LicenseProvider? = nil) async {
@@ -267,7 +249,6 @@ final class LicenseManager {
                 stored.lastValidatedAt = Date()
                 persist()
             } else {
-                // Revoked or refunded on Polar
                 stored.licenseKey = nil
                 stored.provider = nil
                 stored.instanceID = nil
@@ -297,7 +278,6 @@ final class LicenseManager {
         return LicenseStorefrontConfig.defaultProvider
     }
 
-    /// Polar.sh Public Customer Portal Activation API (no secret token shipped in app).
     private func activateWithPolar(key: String) async throws -> ActivationResult {
         guard !LicenseStorefrontConfig.polarOrganizationID.isEmpty else {
             throw NSError(domain: "PrismDockLicense", code: 2, userInfo: [
@@ -370,7 +350,6 @@ final class LicenseManager {
         _ = try await URLSession.shared.data(for: req)
     }
 
-    /// Gumroad Automatic License Verification API (auto-generates & auto-emails keys per order).
     private func activateWithGumroad(key: String) async throws -> ActivationResult {
         guard !LicenseStorefrontConfig.gumroadProductID.isEmpty else {
             throw NSError(domain: "PrismDockLicense", code: 3, userInfo: [
@@ -419,8 +398,6 @@ final class LicenseManager {
         recomputeStatus()
     }
 
-    /// Deterministic offline key verifier for YF Apps direct / founder / reviewer keys.
-    /// Format: PRISM-<TIER>-<PAYLOAD>-<CHECK4> where CHECK4 = first 4 uppercase hex chars of SHA256("YFAPPS-PRISMDOCK-V1:" + tier + ":" + payload).
     static func verifyOfflineYFAppsKey(_ raw: String) -> Bool {
         let parts = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().split(separator: "-")
         guard parts.count == 4, parts[0] == "PRISM" else { return false }
