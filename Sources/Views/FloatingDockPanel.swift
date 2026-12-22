@@ -18,6 +18,10 @@ final class FloatingDockController {
     private var globalMouseMonitor: Any?
     private var localMouseMonitor: Any?
     private var spaceCheckTimer: Timer?
+    private var dragWatchTimer: Timer?
+    private var springLoadTimer: Timer?
+    private var springLoadPendingKey: String?
+    private var isInternalPanelDrag: Bool = false
     private var isAutoHiddenAway: Bool = false
     private var lastExpandedPanelFrame: NSRect = .zero
 
@@ -73,6 +77,9 @@ final class FloatingDockController {
     func cleanup() {
         spaceCheckTimer?.invalidate()
         spaceCheckTimer = nil
+        dragWatchTimer?.invalidate()
+        dragWatchTimer = nil
+        cancelSpringLoad()
         if let screenObserver {
             NotificationCenter.default.removeObserver(screenObserver)
         }
@@ -213,6 +220,28 @@ final class FloatingDockController {
                 self?.evaluateWindowSpace()
             }
         }
+        // Lightweight pointer-state watcher so spring-loaded drag hover works reliably even during
+        // Finder/Chrome/Slack modal NSDraggingSessions that suppress global .leftMouseDragged events.
+        dragWatchTimer = Timer.scheduledTimer(withTimeInterval: 0.08, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let leftDown = (NSEvent.pressedMouseButtons & 1) != 0
+                if leftDown {
+                    if !self.isInternalPanelDrag {
+                        self.handleDragHover(mouseLocation: NSEvent.mouseLocation)
+                    }
+                } else {
+                    self.isInternalPanelDrag = false
+                    if self.store.isDraggingExternalItem || self.store.dragHoveredBundleID != nil {
+                        self.cancelSpringLoad()
+                        self.store.isDraggingExternalItem = false
+                        self.store.dragHoveredBundleID = nil
+                        self.store.springLoadedBundleID = nil
+                        self.evaluateWindowSpace()
+                    }
+                }
+            }
+        }
     }
 
     private func activeInteractiveRect() -> NSRect {
@@ -309,33 +338,43 @@ final class FloatingDockController {
         }
     }
 
-    // MARK: - Mouse, Drag-Hover & Auto-Hide Monitors
+    // MARK: - Mouse, Drag-Hover, Spring-Loading & Auto-Hide Monitors
 
     private func setupMouseMonitors() {
-        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseUp]
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDown, .leftMouseDragged, .leftMouseUp]
         globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
             let type = event.type
             Task { @MainActor [weak self] in
-                self?.handlePointerEvent(type: type, mouseLocation: NSEvent.mouseLocation)
+                self?.handlePointerEvent(type: type, mouseLocation: NSEvent.mouseLocation, isLocal: false)
             }
         }
         localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
             let type = event.type
+            let isInDockPanel = (event.window === self?.panel)
             Task { @MainActor [weak self] in
-                self?.handlePointerEvent(type: type, mouseLocation: NSEvent.mouseLocation)
+                self?.handlePointerEvent(type: type, mouseLocation: NSEvent.mouseLocation, isLocal: isInDockPanel)
             }
             return event
         }
     }
 
-    private func handlePointerEvent(type: NSEvent.EventType, mouseLocation: NSPoint) {
+    private func handlePointerEvent(type: NSEvent.EventType, mouseLocation: NSPoint, isLocal: Bool) {
+        if type == .leftMouseDown {
+            isInternalPanelDrag = isLocal
+            return
+        }
+
         if type == .leftMouseUp {
+            isInternalPanelDrag = false
+            cancelSpringLoad()
             if store.isDraggingExternalItem {
-                // Slight delay so SwiftUI dropDestination finishes handling the drop before re-tucking
+                // Slight delay so any direct drop handler finishes cleanly before re-tucking
                 DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
                     guard let self else { return }
                     if NSEvent.pressedMouseButtons == 0 {
                         self.store.isDraggingExternalItem = false
+                        self.store.dragHoveredBundleID = nil
+                        self.store.springLoadedBundleID = nil
                         self.evaluateWindowSpace()
                     }
                 }
@@ -344,7 +383,9 @@ final class FloatingDockController {
         }
 
         if type == .leftMouseDragged {
-            handleDragHover(mouseLocation: mouseLocation)
+            if !isInternalPanelDrag {
+                handleDragHover(mouseLocation: mouseLocation)
+            }
             return
         }
 
@@ -355,7 +396,7 @@ final class FloatingDockController {
         guard store.isDockVisible, let screen = targetScreen() else { return }
         let hitZone = activeInteractiveRect().insetBy(dx: -24, dy: -20)
         let nearEdge = isMouseNearDockEdge(mouseLocation, screen: screen)
-        let overExpandedDock = panel.frame.insetBy(dx: -20, dy: -20).contains(mouseLocation)
+        let overExpandedDock = panel.frame.insetBy(dx: -16, dy: -16).contains(mouseLocation)
 
         if hitZone.contains(mouseLocation) || nearEdge {
             if !store.isDraggingExternalItem {
@@ -368,14 +409,74 @@ final class FloatingDockController {
             setPanelLevel(.floating)
             panel.orderFrontRegardless()
         } else if store.isDraggingExternalItem && !overExpandedDock {
+            cancelSpringLoad()
             store.isDraggingExternalItem = false
+            store.dragHoveredBundleID = nil
+            store.springLoadedBundleID = nil
             evaluateWindowSpace()
+            return
         }
+
+        // Spring-loaded hover detection over individual app icons & pinned links (works for ANY dragged content!)
+        guard !store.isEffectivelyMinimized, panel.frame.contains(mouseLocation) else {
+            cancelSpringLoad()
+            store.dragHoveredBundleID = nil
+            return
+        }
+
+        let localBottomLeft = panel.convertPoint(fromScreen: mouseLocation)
+        let localTopLeft = CGPoint(x: localBottomLeft.x, y: panel.frame.height - localBottomLeft.y)
+
+        if let matchedApp = store.appIconFrames.first(where: { $0.value.insetBy(dx: -4, dy: -6).contains(localTopLeft) }) {
+            let bundleID = matchedApp.key
+            if store.dragHoveredBundleID != bundleID {
+                store.dragHoveredBundleID = bundleID
+                scheduleSpringLoad(key: "app:\(bundleID)") { [weak self] in
+                    self?.store.springLoadActivateApp(bundleID: bundleID)
+                }
+            }
+        } else if let matchedLink = store.linkIconFrames.first(where: { $0.value.insetBy(dx: -4, dy: -6).contains(localTopLeft) }) {
+            let linkID = matchedLink.key
+            let linkKey = "link:\(linkID.uuidString)"
+            if store.dragHoveredBundleID != linkKey {
+                store.dragHoveredBundleID = linkKey
+                scheduleSpringLoad(key: linkKey) { [weak self] in
+                    self?.store.springLoadOpenLink(linkID: linkID)
+                }
+            }
+        } else {
+            cancelSpringLoad()
+            store.dragHoveredBundleID = nil
+        }
+    }
+
+    private func scheduleSpringLoad(key: String, action: @escaping @MainActor () -> Void) {
+        if springLoadPendingKey == key { return }
+        cancelSpringLoad()
+        springLoadPendingKey = key
+        // Matches macOS native Dock spring-load dwell (~0.55s)
+        springLoadTimer = Timer.scheduledTimer(withTimeInterval: 0.55, repeats: false) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self, self.springLoadPendingKey == key else { return }
+                self.springLoadPendingKey = nil
+                self.springLoadTimer = nil
+                action()
+            }
+        }
+    }
+
+    private func cancelSpringLoad() {
+        springLoadTimer?.invalidate()
+        springLoadTimer = nil
+        springLoadPendingKey = nil
     }
 
     private func handleMouseMoved(_ mouseLocation: NSPoint) {
         if store.isDraggingExternalItem && NSEvent.pressedMouseButtons == 0 {
+            cancelSpringLoad()
             store.isDraggingExternalItem = false
+            store.dragHoveredBundleID = nil
+            store.springLoadedBundleID = nil
         }
 
         evaluateAutoHide(mouseLocation: mouseLocation)

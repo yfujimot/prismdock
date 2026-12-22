@@ -15,6 +15,10 @@ final class DockStore {
     var isAutoDodging: Bool = false
     var isPeekingOverlappingWindow: Bool = false
     var isDraggingExternalItem: Bool = false
+    var dragHoveredBundleID: String? = nil
+    var springLoadedBundleID: String? = nil
+    var appIconFrames: [String: CGRect] = [:]
+    var linkIconFrames: [UUID: CGRect] = [:]
     var customAppearances: [String: CustomItemAppearance] = [:]
     var iconRevision: Int = 0
 
@@ -385,6 +389,44 @@ final class DockStore {
             NSWorkspace.shared.openApplication(at: url, configuration: config)
         }
         refreshLiveState()
+    }
+
+    /// Spring-loaded activation while dragging any item over an app icon (matches native macOS Dock).
+    /// Brings the target app (and all its windows) to front without interrupting the active drag session.
+    func springLoadActivateApp(bundleID: String) {
+        lastUsedTimestamps[bundleID] = Date()
+        scheduleSave()
+        springLoadedBundleID = bundleID
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+
+        if let running = NSRunningApplication.runningApplications(withBundleIdentifier: bundleID).first {
+            if running.isHidden {
+                running.unhide()
+            }
+            running.activate(options: [.activateAllWindows])
+            let winCounts = AppScanner.activeOnScreenWindowCountsByPID()
+            if (winCounts[running.processIdentifier] ?? 0) == 0,
+               let url = running.bundleURL ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+                let config = NSWorkspace.OpenConfiguration()
+                config.activates = true
+                NSWorkspace.shared.openApplication(at: url, configuration: config)
+            }
+        } else if let url = installedAppsByBundleID[bundleID]?.bundleURL ?? NSWorkspace.shared.urlForApplication(withBundleIdentifier: bundleID) {
+            let config = NSWorkspace.OpenConfiguration()
+            config.activates = true
+            NSWorkspace.shared.openApplication(at: url, configuration: config)
+        }
+        refreshLiveState()
+    }
+
+    func springLoadOpenLink(linkID: UUID) {
+        for sIdx in segments.indices {
+            if let link = segments[sIdx].pinnedLinks.first(where: { $0.id == linkID }) {
+                NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+                openLink(link, inSegment: segments[sIdx].id)
+                return
+            }
+        }
     }
 
     func openFiles(_ urls: [URL], with app: DockAppItem) {

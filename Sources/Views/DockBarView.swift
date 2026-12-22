@@ -80,6 +80,7 @@ struct DockBarView: View {
                 .allowsHitTesting(isMinimized)
                 .animation(expandRevealAnimation, value: isMinimized)
         }
+        .coordinateSpace(name: "prismDockRoot")
         .animation(smoothSpring, value: store.bucketedSegments.map(\.id))
         .animation(smoothSpring, value: store.bucketedSegments.map { $0.apps.map(\.id) })
         .onChange(of: layoutSignature) { _, _ in
@@ -424,7 +425,9 @@ struct DockBarView: View {
     @ViewBuilder
     private func dockIconView(app: DockAppItem, segment: DockSegment, accentColor: Color) -> some View {
         let isHovered = hoveredAppID == app.id
-        let isDropTargeted = dropTargetedAppID == app.id
+        let isSpringHovering = (store.dragHoveredBundleID == app.bundleIdentifier)
+        let isDropTargeted = (dropTargetedAppID == app.id) || isSpringHovering
+        let isJustSpringLoaded = (store.springLoadedBundleID == app.bundleIdentifier) && isSpringHovering
         let isElevated = isHovered || isDropTargeted
         let size = store.settings.iconSize
         let _ = store.iconRevision
@@ -438,13 +441,13 @@ struct DockBarView: View {
                 ZStack {
                     if isDropTargeted {
                         RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
-                            .fill(.white.opacity(0.32))
+                            .fill(.white.opacity(isJustSpringLoaded ? 0.44 : 0.30))
                             .overlay(
                                 RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
-                                    .strokeBorder(.white, lineWidth: 2.0)
+                                    .strokeBorder(.white, lineWidth: isJustSpringLoaded ? 2.4 : 1.8)
                             )
                             .frame(width: size + 10, height: size + 10)
-                            .shadow(color: .white.opacity(0.75), radius: 10, y: 1)
+                            .shadow(color: .white.opacity(0.8), radius: 11, y: 1)
                     } else if app.isFrontmost {
                         RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                             .fill(.white.opacity(0.22))
@@ -471,12 +474,22 @@ struct DockBarView: View {
                 .animation(hoverSpring, value: isElevated)
             }
             .buttonStyle(.plain)
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named("prismDockRoot"))
+            } action: { rect in
+                store.appIconFrames[app.bundleIdentifier] = rect
+            }
             .overlay(alignment: .top) {
                 if isElevated && !isVertical {
-                    hoverTooltip(for: app, accentColor: accentColor, isDropTargeted: isDropTargeted)
-                        .offset(y: -36)
-                        .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottom)))
-                        .allowsHitTesting(false)
+                    hoverTooltip(
+                        for: app,
+                        accentColor: accentColor,
+                        isDropTargeted: isDropTargeted,
+                        isJustSpringLoaded: isJustSpringLoaded
+                    )
+                    .offset(y: -36)
+                    .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottom)))
+                    .allowsHitTesting(false)
                 }
             }
             .onHover { inside in
@@ -523,7 +536,7 @@ struct DockBarView: View {
     @ViewBuilder
     private func dockLinkView(link: DockLinkItem, segment: DockSegment, accentColor: Color) -> some View {
         let hoverKey = link.appearanceKey
-        let isHovered = hoveredAppID == hoverKey
+        let isHovered = hoveredAppID == hoverKey || store.dragHoveredBundleID == hoverKey
         let size = store.settings.iconSize
         let _ = store.iconRevision
         let customAppearance = store.customAppearances[link.appearanceKey]
@@ -555,6 +568,11 @@ struct DockBarView: View {
                 .animation(hoverSpring, value: isHovered)
             }
             .buttonStyle(.plain)
+            .onGeometryChange(for: CGRect.self) { proxy in
+                proxy.frame(in: .named("prismDockRoot"))
+            } action: { rect in
+                store.linkIconFrames[link.id] = rect
+            }
             .overlay(alignment: .top) {
                 if isHovered && !isVertical {
                     HStack(spacing: 5) {
@@ -640,14 +658,26 @@ struct DockBarView: View {
         .zIndex(isHovered ? 20 : 1)
     }
 
-    private func hoverTooltip(for app: DockAppItem, accentColor: Color, isDropTargeted: Bool = false) -> some View {
+    private func hoverTooltip(
+        for app: DockAppItem,
+        accentColor: Color,
+        isDropTargeted: Bool = false,
+        isJustSpringLoaded: Bool = false
+    ) -> some View {
         let appDisplayName = store.displayName(for: app)
         return HStack(spacing: 5) {
-            if isDropTargeted {
-                Image(systemName: "arrow.down.doc.fill")
+            if isJustSpringLoaded {
+                Image(systemName: "checkmark.circle.fill")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(.green)
+                Text("Opened \(appDisplayName) — drop into window")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white)
+            } else if isDropTargeted {
+                Image(systemName: "arrow.up.forward.app.fill")
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundStyle(.white)
-                Text("Drop to open in \(appDisplayName)")
+                Text("Hold to open \(appDisplayName)…")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.white)
             } else {
