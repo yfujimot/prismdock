@@ -4,3 +4,6 @@ recordings/
 .DS_Store
 *.xcuserdata
 DerivedData/
+
+# Local Netlify folder
+.netlify

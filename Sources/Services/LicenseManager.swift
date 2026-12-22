@@ -6,7 +6,6 @@ import Observation
 
 enum LicenseProvider: String, Codable, CaseIterable, Identifiable, Sendable {
     case polar = "polar"
-    case lemonSqueezy = "lemonSqueezy"
     case gumroad = "gumroad"
     case yfAppsDirect = "yfAppsDirect"
 
@@ -15,9 +14,8 @@ enum LicenseProvider: String, Codable, CaseIterable, Identifiable, Sendable {
     var title: String {
         switch self {
         case .polar: return "Polar.sh"
-        case .lemonSqueezy: return "Lemon Squeezy"
         case .gumroad: return "Gumroad"
-        case .yfAppsDirect: return "YF Apps Direct Key"
+        case .yfAppsDirect: return "YF Apps Direct"
         }
     }
 }
@@ -58,10 +56,11 @@ struct StoredLicenseState: Codable {
 }
 
 struct LicenseStorefrontConfig {
-    /// Update these once you create your product in Polar.sh, Lemon Squeezy, or Gumroad.
-    static let defaultProvider: LicenseProvider = .lemonSqueezy
-    static let polarOrganizationID: String = ""       // Polar.sh Organization UUID
-    static let gumroadProductID: String = ""          // Gumroad Product ID (or permalink)
+    /// Polar.sh is the default Merchant of Record & automated license key provider.
+    /// Paste your Polar Organization UUID and Checkout Link URLs below once created at https://polar.sh.
+    static let defaultProvider: LicenseProvider = .polar
+    static let polarOrganizationID: String = ""
+    static let gumroadProductID: String = ""
     static let pricingPageURL = URL(string: "https://prismdock-yf.netlify.app/#pricing")!
     static let soloCheckoutURL = URL(string: "https://prismdock-yf.netlify.app/#pricing")!
     static let proCheckoutURL = URL(string: "https://prismdock-yf.netlify.app/#pricing")!
@@ -99,6 +98,11 @@ final class LicenseManager {
             persist()
         }
         recomputeStatus()
+
+        // Silently re-validate active Polar licenses in the background once per day (offline-tolerant)
+        Task {
+            await revalidateIfNeeded()
+        }
     }
 
     var machineDisplayName: String {
@@ -161,34 +165,26 @@ final class LicenseManager {
         statusMessage = nil
         defer { isProcessing = false }
 
-        // 1. Offline YF Apps signed key check (PRISM-XXXX-XXXX-XXXX-XXXX)
+        // 1. Offline YF Apps signed key check (PRISM-SOLO/PRO/TEAM-PAYLOAD-CHECK4)
         if Self.verifyOfflineYFAppsKey(key) {
+            let upper = key.uppercased()
+            let plan = upper.hasPrefix("PRISM-PRO-") ? "Pro Multi-Mac"
+                : (upper.hasPrefix("PRISM-TEAM-") ? "Team" : "Solo Mac")
             saveActivatedLicense(
-                key: key.uppercased(),
+                key: upper,
                 provider: .yfAppsDirect,
                 instanceID: hardwareUUID,
-                planName: key.uppercased().hasPrefix("PRISM-PRO-") ? "Pro Multi-Mac" : "Solo Mac",
+                planName: plan,
                 email: nil
             )
             statusMessage = "Activated on \(machineDisplayName)."
             return
         }
 
-        // 2. Online provider verification (Lemon Squeezy, Polar.sh, or Gumroad)
+        // 2. Online provider verification (Polar.sh default, or Gumroad)
         let provider = preferredProvider ?? inferProvider(for: key)
         do {
             switch provider {
-            case .lemonSqueezy:
-                let result = try await activateWithLemonSqueezy(key: key)
-                saveActivatedLicense(
-                    key: key,
-                    provider: .lemonSqueezy,
-                    instanceID: result.instanceID,
-                    planName: result.planName,
-                    email: result.email
-                )
-                statusMessage = "Activated via Lemon Squeezy on \(machineDisplayName)."
-
             case .polar:
                 let result = try await activateWithPolar(key: key)
                 saveActivatedLicense(
@@ -212,7 +208,7 @@ final class LicenseManager {
                 statusMessage = "Activated via Gumroad on \(machineDisplayName)."
 
             case .yfAppsDirect:
-                lastError = "Invalid YF Apps license key format. Expected PRISM-XXXX-XXXX-XXXX."
+                lastError = "Invalid YF Apps key format. Expected PRISM-SOLO-XXXX-XXXX or PRISM-PRO-XXXX-XXXX."
             }
         } catch {
             lastError = error.localizedDescription
@@ -230,20 +226,10 @@ final class LicenseManager {
         let instanceID = stored.instanceID
 
         do {
-            switch provider {
-            case .lemonSqueezy:
-                if let instanceID {
-                    try await deactivateLemonSqueezy(key: key, instanceID: instanceID)
-                }
-            case .polar:
-                if let instanceID {
-                    try await deactivatePolar(key: key, instanceID: instanceID)
-                }
-            case .gumroad, .yfAppsDirect:
-                break
+            if provider == .polar, let instanceID {
+                try await deactivatePolar(key: key, instanceID: instanceID)
             }
         } catch {
-            // Always allow freeing local state even if offline; report notice cleanly
             statusMessage = "Removed license locally (remote slot sync: \(error.localizedDescription))."
         }
 
@@ -262,6 +248,35 @@ final class LicenseManager {
 
     func openCheckout(url: URL = LicenseStorefrontConfig.pricingPageURL) {
         NSWorkspace.shared.open(url)
+    }
+
+    // MARK: - Background Revalidation (Offline-Tolerant)
+
+    private func revalidateIfNeeded() async {
+        guard stored.provider == .polar,
+              let key = stored.licenseKey,
+              !LicenseStorefrontConfig.polarOrganizationID.isEmpty else {
+            return
+        }
+        if let last = stored.lastValidatedAt, Date().timeIntervalSince(last) < 86400 {
+            return
+        }
+        do {
+            let isStillValid = try await validatePolar(key: key, activationID: stored.instanceID)
+            if isStillValid {
+                stored.lastValidatedAt = Date()
+                persist()
+            } else {
+                // Revoked or refunded on Polar
+                stored.licenseKey = nil
+                stored.provider = nil
+                stored.instanceID = nil
+                persist()
+                recomputeStatus()
+            }
+        } catch {
+            // Network offline or transient error: keep local activation intact
+        }
     }
 
     // MARK: - Provider Integrations
@@ -285,47 +300,11 @@ final class LicenseManager {
         return LicenseStorefrontConfig.defaultProvider
     }
 
-    /// Lemon Squeezy License Activation API (zero backend needed, auto-generated & emailed keys)
-    private func activateWithLemonSqueezy(key: String) async throws -> ActivationResult {
-        var req = URLRequest(url: URL(string: "https://api.lemonsqueezy.com/v1/licenses/activate")!)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-
-        let encodedKey = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
-        let encodedName = "\(machineDisplayName) (\(hardwareUUID.prefix(8)))"
-            .addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? "Mac"
-        req.httpBody = "license_key=\(encodedKey)&instance_name=\(encodedName)".data(using: .utf8)
-
-        let (data, _) = try await URLSession.shared.data(for: req)
-        let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
-        if (json["activated"] as? Bool) == true {
-            let instance = json["instance"] as? [String: Any]
-            let meta = json["meta"] as? [String: Any]
-            let plan = (meta?["variant_name"] as? String) ?? (meta?["product_name"] as? String) ?? "PrismDock Pro"
-            let email = meta?["customer_email"] as? String
-            return ActivationResult(instanceID: instance?["id"] as? String, planName: plan, email: email)
-        }
-        let message = (json["error"] as? String) ?? "License activation failed. Check your key or activation limit."
-        throw NSError(domain: "PrismDockLicense", code: 1, userInfo: [NSLocalizedDescriptionKey: message])
-    }
-
-    private func deactivateLemonSqueezy(key: String, instanceID: String) async throws {
-        var req = URLRequest(url: URL(string: "https://api.lemonsqueezy.com/v1/licenses/deactivate")!)
-        req.httpMethod = "POST"
-        req.setValue("application/json", forHTTPHeaderField: "Accept")
-        req.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
-        let encodedKey = key.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? key
-        let encodedInst = instanceID.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed) ?? instanceID
-        req.httpBody = "license_key=\(encodedKey)&instance_id=\(encodedInst)".data(using: .utf8)
-        _ = try await URLSession.shared.data(for: req)
-    }
-
-    /// Polar.sh Customer Portal License Activation API (4% + 40¢ MoR, auto-emailed keys, Mac slot limits)
+    /// Polar.sh Public Customer Portal Activation API (no secret token shipped in app).
     private func activateWithPolar(key: String) async throws -> ActivationResult {
         guard !LicenseStorefrontConfig.polarOrganizationID.isEmpty else {
             throw NSError(domain: "PrismDockLicense", code: 2, userInfo: [
-                NSLocalizedDescriptionKey: "Set your Polar Organization ID in LicenseStorefrontConfig to enable Polar.sh verification."
+                NSLocalizedDescriptionKey: "Set your Polar Organization ID in LicenseStorefrontConfig to enable live Polar.sh verification."
             ])
         }
         var req = URLRequest(url: URL(string: "https://api.polar.sh/v1/customer-portal/license-keys/activate")!)
@@ -334,7 +313,11 @@ final class LicenseManager {
         let body: [String: Any] = [
             "key": key,
             "organization_id": LicenseStorefrontConfig.polarOrganizationID,
-            "label": "\(machineDisplayName) (\(hardwareUUID.prefix(8)))"
+            "label": "\(machineDisplayName) (\(hardwareUUID.prefix(8)))",
+            "meta": [
+                "platform": "macOS",
+                "hardware_uuid_prefix": String(hardwareUUID.prefix(12))
+            ]
         ]
         req.httpBody = try JSONSerialization.data(withJSONObject: body)
 
@@ -342,10 +325,38 @@ final class LicenseManager {
         let httpStatus = (response as? HTTPURLResponse)?.statusCode ?? 500
         let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
         if (200..<300).contains(httpStatus), let activationID = json["id"] as? String {
-            return ActivationResult(instanceID: activationID, planName: "PrismDock Pro", email: nil)
+            let licenseObj = json["license_key"] as? [String: Any]
+            let limitActivations = (licenseObj?["limit_activations"] as? Int) ?? 1
+            let plan = limitActivations > 1 ? "Pro Multi-Mac" : "Solo Mac"
+            return ActivationResult(instanceID: activationID, planName: plan, email: nil)
         }
-        let detail = (json["detail"] as? String) ?? "Polar license activation failed."
+        let detail = (json["detail"] as? String) ?? "Polar license activation failed. Check your key or activation limit."
         throw NSError(domain: "PrismDockLicense", code: httpStatus, userInfo: [NSLocalizedDescriptionKey: detail])
+    }
+
+    private func validatePolar(key: String, activationID: String?) async throws -> Bool {
+        var req = URLRequest(url: URL(string: "https://api.polar.sh/v1/customer-portal/license-keys/validate")!)
+        req.httpMethod = "POST"
+        req.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        var body: [String: Any] = [
+            "key": key,
+            "organization_id": LicenseStorefrontConfig.polarOrganizationID
+        ]
+        if let activationID {
+            body["activation_id"] = activationID
+        }
+        req.httpBody = try JSONSerialization.data(withJSONObject: body)
+        let (data, response) = try await URLSession.shared.data(for: req)
+        let httpStatus = (response as? HTTPURLResponse)?.statusCode ?? 500
+        if httpStatus == 404 || httpStatus == 403 {
+            return false
+        }
+        guard (200..<300).contains(httpStatus) else {
+            throw NSError(domain: "PrismDockLicense", code: httpStatus, userInfo: nil)
+        }
+        let json = (try? JSONSerialization.jsonObject(with: data) as? [String: Any]) ?? [:]
+        let status = (json["status"] as? String)?.lowercased() ?? "granted"
+        return status == "granted"
     }
 
     private func deactivatePolar(key: String, instanceID: String) async throws {
@@ -362,7 +373,7 @@ final class LicenseManager {
         _ = try await URLSession.shared.data(for: req)
     }
 
-    /// Gumroad Automatic License Verification API (auto-generates & auto-emails keys per order!)
+    /// Gumroad Automatic License Verification API (auto-generates & auto-emails keys per order).
     private func activateWithGumroad(key: String) async throws -> ActivationResult {
         guard !LicenseStorefrontConfig.gumroadProductID.isEmpty else {
             throw NSError(domain: "PrismDockLicense", code: 3, userInfo: [
@@ -412,7 +423,7 @@ final class LicenseManager {
     }
 
     /// Deterministic offline key verifier for YF Apps direct / founder / reviewer keys.
-    /// Format: PRISM-<TIER>-<PAYLOAD>-<CHECK4> where CHECK4 = first 4 uppercase hex chars of SHA256("YFAPPS-PRISMDOCK-V1:" + payload).
+    /// Format: PRISM-<TIER>-<PAYLOAD>-<CHECK4> where CHECK4 = first 4 uppercase hex chars of SHA256("YFAPPS-PRISMDOCK-V1:" + tier + ":" + payload).
     static func verifyOfflineYFAppsKey(_ raw: String) -> Bool {
         let parts = raw.trimmingCharacters(in: .whitespacesAndNewlines).uppercased().split(separator: "-")
         guard parts.count == 4, parts[0] == "PRISM" else { return false }
