@@ -62,9 +62,9 @@ struct LicenseStorefrontConfig {
     static let defaultProvider: LicenseProvider = .lemonSqueezy
     static let polarOrganizationID: String = ""       // Polar.sh Organization UUID
     static let gumroadProductID: String = ""          // Gumroad Product ID (or permalink)
-    static let pricingPageURL = URL(string: "https://prismdock.netlify.app/#pricing")!
-    static let soloCheckoutURL = URL(string: "https://prismdock.netlify.app/#pricing")!
-    static let proCheckoutURL = URL(string: "https://prismdock.netlify.app/#pricing")!
+    static let pricingPageURL = URL(string: "https://prismdock-yf.netlify.app/#pricing")!
+    static let soloCheckoutURL = URL(string: "https://prismdock-yf.netlify.app/#pricing")!
+    static let proCheckoutURL = URL(string: "https://prismdock-yf.netlify.app/#pricing")!
     static let trialDurationDays: Int = 7
 }
 
