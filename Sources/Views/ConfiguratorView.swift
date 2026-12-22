@@ -1,5 +1,6 @@
 import AppKit
 import SwiftUI
+import UniformTypeIdentifiers
 
 enum ConfiguratorTab: String, CaseIterable, Identifiable {
     case segments = "Segments"
@@ -17,7 +18,10 @@ struct ConfiguratorView: View {
     @State var showSuggestionsSheet: Bool
     @State var selectedTab: ConfiguratorTab
     @State private var newKeywordText: String = ""
+    @State private var newLinkURLText: String = ""
+    @State private var newLinkTitleText: String = ""
     @State private var appSearchText: String = ""
+    @State private var customizerTarget: CustomizerTarget?
     @State private var importStatusMessage: String?
     @State private var isAccessibilityTrusted: Bool = WindowSpaceManager.isAccessibilityTrusted
     @State private var licenseKeyInput: String = ""
@@ -59,6 +63,15 @@ struct ConfiguratorView: View {
             SuggestionsSheetView(store: store) { addedSegment in
                 selectedSegmentID = addedSegment.id
             }
+        }
+        .sheet(item: $customizerTarget) { target in
+            ItemIconCustomizerView(
+                store: store,
+                itemKey: target.key,
+                defaultName: target.defaultName,
+                defaultColor: target.accentColor,
+                onClose: { customizerTarget = nil }
+            )
         }
         .onChange(of: store.segments.map(\.id)) { _, newIDs in
             if let current = selectedSegmentID, !newIDs.contains(current) {
@@ -600,6 +613,18 @@ struct ConfiguratorView: View {
                                                 .background(segment.color.swiftUIColor.opacity(0.15), in: Capsule())
                                         }
 
+                                        Button {
+                                            customizerTarget = CustomizerTarget(
+                                                key: app.bundleIdentifier,
+                                                defaultName: app.name,
+                                                accentColor: segment.color
+                                            )
+                                        } label: {
+                                            Image(systemName: "paintbrush")
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .help("Customize icon & label for \(app.name)")
+
                                         Button(isPinnedHere ? "Pinned" : "Pin Here") {
                                             store.togglePin(bundleID: app.bundleIdentifier, inSegment: segment.id)
                                         }
@@ -614,6 +639,87 @@ struct ConfiguratorView: View {
                             }
                         }
                         .frame(height: 185)
+                    }
+                    .padding(6)
+                }
+
+                // Pinned Web Links (Opens in Default Browser)
+                GroupBox("Pinned Web Links (Opens in Default Browser)") {
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Drag any URL from your browser straight onto this segment on the dock—or add a link below and customize its icon.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        HStack(spacing: 8) {
+                            TextField("URL (e.g. https://github.com or linear.app)", text: $newLinkURLText)
+                                .textFieldStyle(.roundedBorder)
+                                .onSubmit { addLink(to: segment.id) }
+
+                            TextField("Label (optional)", text: $newLinkTitleText)
+                                .textFieldStyle(.roundedBorder)
+                                .frame(width: 140)
+                                .onSubmit { addLink(to: segment.id) }
+
+                            Button("Add Link") {
+                                addLink(to: segment.id)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(newLinkURLText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                        }
+
+                        if segment.pinnedLinks.isEmpty {
+                            Text("No pinned links in \"\(segment.name)\" yet.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            let _ = store.iconRevision
+                            VStack(spacing: 6) {
+                                ForEach(segment.pinnedLinks) { link in
+                                    let linkIcon = IconCache.shared.icon(
+                                        for: link,
+                                        segmentColor: segment.color,
+                                        customAppearance: store.customAppearances[link.appearanceKey],
+                                        onFaviconLoaded: { store.bumpIconRevision() }
+                                    )
+                                    HStack(spacing: 8) {
+                                        Image(nsImage: linkIcon)
+                                            .resizable()
+                                            .frame(width: 24, height: 24)
+
+                                        VStack(alignment: .leading, spacing: 1) {
+                                            Text(store.displayName(for: link))
+                                                .font(.system(size: 12, weight: .medium))
+                                            Text(link.urlString)
+                                                .font(.system(size: 10))
+                                                .foregroundStyle(.secondary)
+                                                .lineLimit(1)
+                                        }
+
+                                        Spacer()
+
+                                        Button("Customize Icon") {
+                                            customizerTarget = CustomizerTarget(
+                                                key: link.appearanceKey,
+                                                defaultName: link.title,
+                                                accentColor: segment.color
+                                            )
+                                        }
+                                        .buttonStyle(.bordered)
+                                        .controlSize(.small)
+
+                                        Button(role: .destructive) {
+                                            store.removeLink(id: link.id, fromSegment: segment.id)
+                                        } label: {
+                                            Image(systemName: "trash")
+                                        }
+                                        .buttonStyle(.borderless)
+                                    }
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 4)
+                                    .background(.quaternary.opacity(0.35), in: RoundedRectangle(cornerRadius: 8))
+                                }
+                            }
+                        }
                     }
                     .padding(6)
                 }
@@ -1540,6 +1646,14 @@ struct ConfiguratorView: View {
         newKeywordText = ""
     }
 
+    private func addLink(to segmentID: UUID) {
+        let urlTrimmed = newLinkURLText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !urlTrimmed.isEmpty else { return }
+        store.addLink(urlString: urlTrimmed, title: newLinkTitleText, toSegment: segmentID)
+        newLinkURLText = ""
+        newLinkTitleText = ""
+    }
+
     private func filteredInstalledApps(for segment: DockSegment) -> [InstalledAppInfo] {
         let query = appSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         let base: [InstalledAppInfo]
@@ -1689,6 +1803,284 @@ private extension InstalledAppInfo {
             isPinned: false,
             processIdentifier: nil
         )
+    }
+}
+
+struct CustomizerTarget: Identifiable {
+    var id: String { key }
+    let key: String
+    let defaultName: String
+    let accentColor: CodableColor
+}
+
+enum IconModeTab: String, CaseIterable, Identifiable {
+    case image = "Image File"
+    case symbol = "Symbol Tile"
+    case emoji = "Emoji Tile"
+
+    var id: String { rawValue }
+}
+
+struct ItemIconCustomizerView: View {
+    @Bindable var store: DockStore
+    let itemKey: String
+    let defaultName: String
+    let defaultColor: CodableColor
+    let onClose: () -> Void
+
+    @State private var customName: String
+    @State private var mode: IconModeTab
+    @State private var selectedSymbol: String
+    @State private var emojiText: String
+    @State private var tileColor: CodableColor
+    @State private var imageFilename: String?
+
+    init(
+        store: DockStore,
+        itemKey: String,
+        defaultName: String,
+        defaultColor: CodableColor,
+        onClose: @escaping () -> Void
+    ) {
+        self.store = store
+        self.itemKey = itemKey
+        self.defaultName = defaultName
+        self.defaultColor = defaultColor
+        self.onClose = onClose
+
+        let existing = store.customAppearances[itemKey]
+        self._customName = State(initialValue: existing?.customName ?? "")
+
+        switch existing?.iconKind {
+        case .imageFile(let file):
+            self._mode = State(initialValue: .image)
+            self._imageFilename = State(initialValue: file)
+            self._selectedSymbol = State(initialValue: "globe")
+            self._emojiText = State(initialValue: "🚀")
+            self._tileColor = State(initialValue: defaultColor)
+        case .symbol(let sym, let col):
+            self._mode = State(initialValue: .symbol)
+            self._imageFilename = State(initialValue: nil)
+            self._selectedSymbol = State(initialValue: sym)
+            self._emojiText = State(initialValue: "🚀")
+            self._tileColor = State(initialValue: col)
+        case .emoji(let em, let col):
+            self._mode = State(initialValue: .emoji)
+            self._imageFilename = State(initialValue: nil)
+            self._selectedSymbol = State(initialValue: "globe")
+            self._emojiText = State(initialValue: em)
+            self._tileColor = State(initialValue: col)
+        case nil:
+            self._mode = State(initialValue: .symbol)
+            self._imageFilename = State(initialValue: nil)
+            self._selectedSymbol = State(initialValue: "globe")
+            self._emojiText = State(initialValue: "🚀")
+            self._tileColor = State(initialValue: defaultColor)
+        }
+    }
+
+    private var previewImage: NSImage? {
+        switch mode {
+        case .image:
+            if let file = imageFilename {
+                return IconCache.shared.renderedCustomIcon(key: itemKey, kind: .imageFile(filename: file))
+            }
+            return nil
+        case .symbol:
+            return IconCache.shared.renderSymbolTile(symbolName: selectedSymbol, color: tileColor)
+        case .emoji:
+            return IconCache.shared.renderEmojiTile(emoji: emojiText.isEmpty ? "🚀" : emojiText, color: tileColor)
+        }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 14) {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 16, style: .continuous)
+                        .fill(.quaternary)
+                        .frame(width: 68, height: 68)
+                    if let img = previewImage {
+                        Image(nsImage: img)
+                            .resizable()
+                            .aspectRatio(contentMode: .fit)
+                            .frame(width: 62, height: 62)
+                    } else {
+                        Image(systemName: "photo")
+                            .font(.title2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(customName.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ? defaultName : customName)
+                        .font(.headline)
+                    Text("Custom icon & tooltip label")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Spacer()
+            }
+            .padding(16)
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 14) {
+                TextField("Custom display label (leave blank for \"\(defaultName)\")", text: $customName)
+                    .textFieldStyle(.roundedBorder)
+
+                Picker("Icon Source", selection: $mode) {
+                    ForEach(IconModeTab.allCases) { tab in
+                        Text(tab.rawValue).tag(tab)
+                    }
+                }
+                .pickerStyle(.segmented)
+
+                switch mode {
+                case .image:
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("Pick any PNG, JPG, ICNS, or WebP icon image from your Mac. PrismDock saves a local copy automatically.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+
+                        HStack {
+                            Button {
+                                pickImageFile()
+                            } label: {
+                                Label("Choose Image File…", systemImage: "photo.on.rectangle.angled")
+                            }
+                            .buttonStyle(.borderedProminent)
+
+                            if let file = imageFilename {
+                                Text(file)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                        }
+                    }
+
+                case .symbol:
+                    VStack(alignment: .leading, spacing: 10) {
+                        tileColorRow
+                        LazyVGrid(columns: Array(repeating: GridItem(.fixed(34), spacing: 6), count: 10), alignment: .leading, spacing: 6) {
+                            ForEach(SegmentSuggestions.symbolChoices, id: \.self) { sym in
+                                Button {
+                                    selectedSymbol = sym
+                                } label: {
+                                    Image(systemName: sym)
+                                        .font(.system(size: 14))
+                                        .frame(width: 32, height: 30)
+                                        .background(
+                                            RoundedRectangle(cornerRadius: 7)
+                                                .fill(selectedSymbol == sym ? tileColor.swiftUIColor.opacity(0.28) : Color.secondary.opacity(0.10))
+                                        )
+                                        .overlay(
+                                            RoundedRectangle(cornerRadius: 7)
+                                                .strokeBorder(selectedSymbol == sym ? tileColor.swiftUIColor : .clear, lineWidth: 1.3)
+                                        )
+                                }
+                                .buttonStyle(.plain)
+                            }
+                        }
+                    }
+
+                case .emoji:
+                    VStack(alignment: .leading, spacing: 10) {
+                        tileColorRow
+                        TextField("Enter an emoji (e.g. 🚀, ⚡️, 🧠, 🎨, 🌐)", text: $emojiText)
+                            .textFieldStyle(.roundedBorder)
+                            .font(.title3)
+                    }
+                }
+
+                Spacer()
+            }
+            .padding(16)
+
+            Divider()
+
+            HStack {
+                Button("Reset to Default", role: .destructive) {
+                    store.updateCustomAppearance(for: itemKey, appearance: nil)
+                    onClose()
+                }
+                .buttonStyle(.borderless)
+
+                Spacer()
+
+                Button("Cancel") {
+                    onClose()
+                }
+                .buttonStyle(.bordered)
+
+                Button("Save Icon") {
+                    saveCustomization()
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+            .padding(14)
+        }
+        .frame(width: 450, height: 470)
+    }
+
+    private var tileColorRow: some View {
+        HStack(spacing: 7) {
+            Text("Tile Color")
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ForEach(CodableColor.palette, id: \.name) { preset in
+                Button {
+                    tileColor = preset.color
+                } label: {
+                    Circle()
+                        .fill(preset.color.swiftUIColor)
+                        .frame(width: 18, height: 18)
+                        .overlay(Circle().strokeBorder(.white, lineWidth: tileColor == preset.color ? 2 : 0))
+                }
+                .buttonStyle(.plain)
+            }
+            ColorPicker("", selection: Binding(
+                get: { tileColor.swiftUIColor },
+                set: { tileColor = CodableColor(color: $0) }
+            ), supportsOpacity: false)
+            .labelsHidden()
+        }
+    }
+
+    private func pickImageFile() {
+        let panel = NSOpenPanel()
+        panel.allowedContentTypes = [.png, .jpeg, .icns, .tiff, .webP, .heic]
+        panel.allowsMultipleSelection = false
+        panel.canChooseDirectories = false
+        if panel.runModal() == .OK, let url = panel.url {
+            if let saved = IconCache.shared.saveCustomImage(from: url, for: itemKey) {
+                imageFilename = saved
+            }
+        }
+    }
+
+    private func saveCustomization() {
+        let trimmedName = customName.trimmingCharacters(in: .whitespacesAndNewlines)
+        let iconKind: CustomIconKind?
+        switch mode {
+        case .image:
+            iconKind = imageFilename.map { .imageFile(filename: $0) }
+        case .symbol:
+            iconKind = .symbol(name: selectedSymbol, color: tileColor)
+        case .emoji:
+            let em = emojiText.trimmingCharacters(in: .whitespacesAndNewlines)
+            iconKind = .emoji(value: em.isEmpty ? "🚀" : em, color: tileColor)
+        }
+
+        let appearance = CustomItemAppearance(
+            customName: trimmedName.isEmpty ? nil : trimmedName,
+            iconKind: iconKind
+        )
+        store.updateCustomAppearance(for: itemKey, appearance: appearance)
+        onClose()
     }
 }
 

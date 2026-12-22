@@ -10,6 +10,7 @@ final class NonActivatingDockPanel: NSPanel {
 final class FloatingDockController {
     private let store: DockStore
     private let onOpenConfigurator: (_ focusSegmentID: UUID?, _ openSuggestions: Bool) -> Void
+    private let onCustomizeItem: (_ key: String, _ defaultName: String, _ accentColor: CodableColor) -> Void
     private let panel: NonActivatingDockPanel
     private let hostingView: NSHostingView<AnyView>
 
@@ -22,10 +23,12 @@ final class FloatingDockController {
 
     init(
         store: DockStore,
-        onOpenConfigurator: @escaping (_ focusSegmentID: UUID?, _ openSuggestions: Bool) -> Void
+        onOpenConfigurator: @escaping (_ focusSegmentID: UUID?, _ openSuggestions: Bool) -> Void,
+        onCustomizeItem: @escaping (_ key: String, _ defaultName: String, _ accentColor: CodableColor) -> Void
     ) {
         self.store = store
         self.onOpenConfigurator = onOpenConfigurator
+        self.onCustomizeItem = onCustomizeItem
 
         self.panel = NonActivatingDockPanel(
             contentRect: NSRect(x: 0, y: 0, width: 640, height: 120),
@@ -40,6 +43,7 @@ final class FloatingDockController {
         let rootView = DockBarView(
             store: store,
             onOpenConfigurator: onOpenConfigurator,
+            onCustomizeItem: onCustomizeItem,
             onSizeChanged: { [weak self] in
                 DispatchQueue.main.async {
                     self?.layoutPanel(animated: true)

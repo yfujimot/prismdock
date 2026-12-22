@@ -18,6 +18,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var dockController: FloatingDockController!
     private var statusItem: NSStatusItem!
     private var configuratorWindow: NSWindow?
+    private var iconCustomizerWindow: NSWindow?
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         store = DockStore()
@@ -25,6 +26,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             store: store,
             onOpenConfigurator: { [weak self] focusSegmentID, openSuggestions in
                 self?.openConfigurator(focusSegmentID: focusSegmentID, openSuggestions: openSuggestions)
+            },
+            onCustomizeItem: { [weak self] key, defaultName, accentColor in
+                self?.openIconCustomizer(itemKey: key, defaultName: defaultName, accentColor: accentColor)
             }
         )
         setupMenuBarItem()
@@ -238,5 +242,38 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         window.makeKeyAndOrderFront(nil)
         NSApp.activate(ignoringOtherApps: true)
         configuratorWindow = window
+    }
+
+    func openIconCustomizer(itemKey: String, defaultName: String, accentColor: CodableColor) {
+        let rootView = ItemIconCustomizerView(
+            store: store,
+            itemKey: itemKey,
+            defaultName: defaultName,
+            defaultColor: accentColor,
+            onClose: { [weak self] in
+                self?.iconCustomizerWindow?.close()
+            }
+        )
+
+        if let existing = iconCustomizerWindow {
+            existing.contentView = NSHostingView(rootView: rootView)
+            existing.makeKeyAndOrderFront(nil)
+            NSApp.activate(ignoringOtherApps: true)
+            return
+        }
+
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 460, height: 500),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
+        window.title = "Customize Icon & Label"
+        window.isReleasedWhenClosed = false
+        window.center()
+        window.contentView = NSHostingView(rootView: rootView)
+        window.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+        iconCustomizerWindow = window
     }
 }

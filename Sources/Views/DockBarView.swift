@@ -5,6 +5,7 @@ import UniformTypeIdentifiers
 struct DockBarView: View {
     @Bindable var store: DockStore
     let onOpenConfigurator: (_ focusSegmentID: UUID?, _ openSuggestions: Bool) -> Void
+    let onCustomizeItem: (_ key: String, _ defaultName: String, _ accentColor: CodableColor) -> Void
     let onSizeChanged: () -> Void
 
     @State private var hoveredAppID: String?
@@ -100,10 +101,10 @@ struct DockBarView: View {
 
     private var layoutSignature: String {
         let segPart = store.bucketedSegments.map { bucket in
-            "\(bucket.id.uuidString):\(bucket.segment.isCollapsed):\(bucket.segment.showLabel):\(bucket.segment.showSymbolInLabel):\(bucket.segment.labelAlignmentOverride.rawValue):\(bucket.apps.count)"
+            "\(bucket.id.uuidString):\(bucket.segment.isCollapsed):\(bucket.segment.showLabel):\(bucket.segment.showSymbolInLabel):\(bucket.segment.labelAlignmentOverride.rawValue):\(bucket.apps.count):\(bucket.links.count)"
         }.joined(separator: "|")
         let tag = store.settings.tagAppearance
-        return "\(isMinimized)-\(segPart)-\(store.settings.dockPosition.rawValue)-\(Int(store.settings.iconSize))-\(Int(store.settings.edgeOffset))-\(store.settings.autoHide)-\(store.settings.spaceBehavior.rawValue)-\(store.settings.backgroundMode.rawValue)-\(store.settings.showSegmentLabels)-\(store.settings.showDockControls)-\(tag.placement.rawValue)-\(tag.alignment.rawValue)-\(tag.style.rawValue)-\(Int(tag.fontSize * 10))"
+        return "\(isMinimized)-\(store.iconRevision)-\(segPart)-\(store.settings.dockPosition.rawValue)-\(Int(store.settings.iconSize))-\(Int(store.settings.edgeOffset))-\(store.settings.autoHide)-\(store.settings.spaceBehavior.rawValue)-\(store.settings.backgroundMode.rawValue)-\(store.settings.showSegmentLabels)-\(store.settings.showDockControls)-\(tag.placement.rawValue)-\(tag.alignment.rawValue)-\(tag.style.rawValue)-\(Int(tag.fontSize * 10))"
     }
 
     // MARK: - Minimized / Restore Pill
@@ -291,21 +292,34 @@ struct DockBarView: View {
             }
 
             if !segment.isCollapsed {
-                if bucket.apps.isEmpty {
-                    Text("Drop apps")
+                if bucket.apps.isEmpty && bucket.links.isEmpty {
+                    Text("Drop apps or links")
                         .font(.system(size: 10.5, weight: .medium))
-                        .foregroundStyle(.white.opacity(0.65))
-                        .frame(minWidth: 68, minHeight: store.settings.iconSize)
+                        .foregroundStyle(.white.opacity(0.68))
+                        .frame(minWidth: 88, minHeight: store.settings.iconSize)
                 } else if isVertical {
                     VStack(spacing: 6) {
                         ForEach(bucket.apps) { app in
                             dockIconView(app: app, segment: segment, accentColor: tintColor)
+                        }
+                        ForEach(bucket.links) { link in
+                            dockLinkView(link: link, segment: segment, accentColor: tintColor)
                         }
                     }
                 } else {
                     HStack(alignment: .bottom, spacing: 6) {
                         ForEach(bucket.apps) { app in
                             dockIconView(app: app, segment: segment, accentColor: tintColor)
+                        }
+                        if !bucket.apps.isEmpty && !bucket.links.isEmpty {
+                            Capsule()
+                                .fill(.white.opacity(0.26))
+                                .frame(width: 1.5, height: store.settings.iconSize * 0.62)
+                                .padding(.horizontal, 2)
+                                .padding(.bottom, 8)
+                        }
+                        ForEach(bucket.links) { link in
+                            dockLinkView(link: link, segment: segment, accentColor: tintColor)
                         }
                     }
                 }
@@ -328,10 +342,21 @@ struct DockBarView: View {
             cornerRadius: 23,
             isDropTarget: isDropTarget
         )
+        .dropDestination(for: URL.self) { urls, _ in
+            dropTargetedSegmentID = nil
+            store.isDraggingExternalItem = false
+            return store.handleDroppedURLs(urls, intoSegment: segment.id)
+        } isTargeted: { targeted in
+            dropTargetedSegmentID = targeted ? segment.id : (dropTargetedSegmentID == segment.id ? nil : dropTargetedSegmentID)
+            if targeted {
+                store.isDraggingExternalItem = true
+            }
+        }
         .dropDestination(for: String.self) { items, _ in
-            guard let bundleID = items.first, !bundleID.isEmpty else { return false }
-            store.assignApp(bundleID: bundleID, toSegment: segment.id)
-            return true
+            dropTargetedSegmentID = nil
+            store.isDraggingExternalItem = false
+            guard let first = items.first, !first.isEmpty else { return false }
+            return store.handleDroppedString(first, intoSegment: segment.id)
         } isTargeted: { targeted in
             dropTargetedSegmentID = targeted ? segment.id : (dropTargetedSegmentID == segment.id ? nil : dropTargetedSegmentID)
         }
@@ -384,7 +409,7 @@ struct DockBarView: View {
                 showSymbol: segment.showSymbolInLabel,
                 tintColor: tintColor,
                 activeSessionCount: bucket.activeSessionCount,
-                totalAppCount: bucket.apps.count,
+                totalAppCount: bucket.totalItemCount,
                 isCollapsed: segment.isCollapsed,
                 appearance: appearance
             )
@@ -402,7 +427,9 @@ struct DockBarView: View {
         let isDropTargeted = dropTargetedAppID == app.id
         let isElevated = isHovered || isDropTargeted
         let size = store.settings.iconSize
-        let iconImage = IconCache.shared.icon(for: app.bundleIdentifier, bundleURL: app.bundleURL)
+        let _ = store.iconRevision
+        let customAppearance = store.customAppearances[app.bundleIdentifier]
+        let iconImage = IconCache.shared.icon(for: app.bundleIdentifier, bundleURL: app.bundleURL, customAppearance: customAppearance)
 
         VStack(spacing: 3) {
             Button {
@@ -493,17 +520,138 @@ struct DockBarView: View {
         .zIndex(isElevated ? 20 : 1)
     }
 
+    @ViewBuilder
+    private func dockLinkView(link: DockLinkItem, segment: DockSegment, accentColor: Color) -> some View {
+        let hoverKey = link.appearanceKey
+        let isHovered = hoveredAppID == hoverKey
+        let size = store.settings.iconSize
+        let _ = store.iconRevision
+        let customAppearance = store.customAppearances[link.appearanceKey]
+        let title = store.displayName(for: link)
+        let iconImage = IconCache.shared.icon(
+            for: link,
+            segmentColor: segment.color,
+            customAppearance: customAppearance,
+            onFaviconLoaded: { [weak store] in
+                store?.bumpIconRevision()
+            }
+        )
+
+        VStack(spacing: 3) {
+            Button {
+                store.openLink(link, inSegment: segment.id)
+            } label: {
+                ZStack {
+                    Image(nsImage: iconImage)
+                        .resizable()
+                        .interpolation(.high)
+                        .aspectRatio(contentMode: .fit)
+                        .frame(width: size, height: size)
+                        .shadow(color: .black.opacity(isHovered ? 0.36 : 0.22), radius: isHovered ? 8 : 4, y: isHovered ? 4 : 2)
+                }
+                .frame(width: size + 6, height: size + 6)
+                .scaleEffect(isHovered ? 1.18 : 1.0)
+                .offset(y: isHovered && !isVertical ? -5 : 0)
+                .animation(hoverSpring, value: isHovered)
+            }
+            .buttonStyle(.plain)
+            .overlay(alignment: .top) {
+                if isHovered && !isVertical {
+                    HStack(spacing: 5) {
+                        Image(systemName: "safari.fill")
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundStyle(.white.opacity(0.85))
+                        Text(title)
+                            .font(.system(size: 11.5, weight: .semibold))
+                            .foregroundStyle(.white)
+                        Text("·")
+                            .foregroundStyle(.white.opacity(0.5))
+                        Text(link.hostDisplay)
+                            .font(.system(size: 10.5, weight: .medium))
+                            .foregroundStyle(.white.opacity(0.80))
+                    }
+                    .fixedSize()
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4.5)
+                    .background(
+                        Capsule()
+                            .fill(.black.opacity(0.76))
+                            .overlay(Capsule().strokeBorder(accentColor.opacity(0.6), lineWidth: 0.8))
+                    )
+                    .shadow(color: .black.opacity(0.28), radius: 8, y: 3)
+                    .offset(y: -36)
+                    .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottom)))
+                    .allowsHitTesting(false)
+                }
+            }
+            .onHover { inside in
+                withAnimation(.easeInOut(duration: 0.16 * store.settings.animationScale)) {
+                    if inside {
+                        hoveredAppID = hoverKey
+                    } else if hoveredAppID == hoverKey {
+                        hoveredAppID = nil
+                    }
+                }
+            }
+            .draggable(link.appearanceKey) {
+                Image(nsImage: iconImage)
+                    .resizable()
+                    .frame(width: 40, height: 40)
+            }
+            .contextMenu {
+                Button {
+                    store.openLink(link, inSegment: segment.id)
+                } label: {
+                    Label("Open in Default Browser", systemImage: "safari")
+                }
+
+                Button {
+                    onCustomizeItem(link.appearanceKey, link.title, segment.color)
+                } label: {
+                    Label("Customize Icon & Title…", systemImage: "paintbrush")
+                }
+
+                Menu("Move to Segment") {
+                    ForEach(store.segments.filter(\.isEnabled)) { seg in
+                        Button {
+                            store.moveLink(id: link.id, toSegment: seg.id)
+                        } label: {
+                            Label(seg.name, systemImage: seg.symbolName)
+                        }
+                    }
+                }
+
+                Divider()
+
+                Button(role: .destructive) {
+                    store.removeLink(id: link.id, fromSegment: segment.id)
+                } label: {
+                    Label("Remove Link", systemImage: "trash")
+                }
+            }
+
+            if store.settings.showActiveIndicators {
+                Image(systemName: "arrow.up.right")
+                    .font(.system(size: 6, weight: .bold))
+                    .foregroundStyle(.white.opacity(0.65))
+                    .frame(height: 4)
+            }
+        }
+        .zIndex(isHovered ? 20 : 1)
+    }
+
     private func hoverTooltip(for app: DockAppItem, accentColor: Color, isDropTargeted: Bool = false) -> some View {
-        HStack(spacing: 5) {
+        let appDisplayName = store.displayName(for: app)
+        return HStack(spacing: 5) {
             if isDropTargeted {
                 Image(systemName: "arrow.down.doc.fill")
                     .font(.system(size: 10.5, weight: .bold))
                     .foregroundStyle(.white)
-                Text("Drop to open in \(app.name)")
+                Text("Drop to open in \(appDisplayName)")
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.white)
             } else {
-                Text(app.name)
+                Text(appDisplayName)
                     .font(.system(size: 11.5, weight: .semibold))
                     .foregroundStyle(.white)
 
@@ -598,6 +746,12 @@ struct DockBarView: View {
                     Label(seg.name, systemImage: seg.symbolName)
                 }
             }
+        }
+
+        Button {
+            onCustomizeItem(app.bundleIdentifier, app.name, currentSegment.color)
+        } label: {
+            Label("Customize Icon & Label…", systemImage: "paintbrush")
         }
 
         Button {

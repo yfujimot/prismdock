@@ -340,6 +340,53 @@ enum WindowSpaceBehavior: String, Codable, CaseIterable, Identifiable, Sendable 
     }
 }
 
+struct DockLinkItem: Identifiable, Codable, Equatable, Hashable, Sendable {
+    var id: UUID
+    var title: String
+    var urlString: String
+    var lastUsedDate: Date
+
+    init(
+        id: UUID = UUID(),
+        title: String,
+        urlString: String,
+        lastUsedDate: Date = Date()
+    ) {
+        self.id = id
+        self.title = title
+        self.urlString = urlString
+        self.lastUsedDate = lastUsedDate
+    }
+
+    var url: URL? {
+        URL(string: urlString)
+    }
+
+    var appearanceKey: String {
+        "link:\(id.uuidString)"
+    }
+
+    var hostDisplay: String {
+        guard let host = url?.host else { return urlString }
+        return host.hasPrefix("www.") ? String(host.dropFirst(4)) : host
+    }
+}
+
+enum CustomIconKind: Codable, Equatable, Hashable, Sendable {
+    case imageFile(filename: String)
+    case symbol(name: String, color: CodableColor)
+    case emoji(value: String, color: CodableColor)
+}
+
+struct CustomItemAppearance: Codable, Equatable, Hashable, Sendable {
+    var customName: String?
+    var iconKind: CustomIconKind?
+
+    var isEmpty: Bool {
+        (customName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty ?? true) && iconKind == nil
+    }
+}
+
 struct DockSegment: Identifiable, Codable, Equatable, Hashable, Sendable {
     var id: UUID
     var name: String
@@ -348,6 +395,7 @@ struct DockSegment: Identifiable, Codable, Equatable, Hashable, Sendable {
     var tintOpacity: Double
     var rules: SegmentRule
     var pinnedBundleIDs: [String]
+    var pinnedLinks: [DockLinkItem]
     var excludedBundleIDs: [String]
     var isCatchAll: Bool
     var isCollapsed: Bool
@@ -365,6 +413,7 @@ struct DockSegment: Identifiable, Codable, Equatable, Hashable, Sendable {
         tintOpacity: Double = 0.34,
         rules: SegmentRule = SegmentRule(),
         pinnedBundleIDs: [String] = [],
+        pinnedLinks: [DockLinkItem] = [],
         excludedBundleIDs: [String] = [],
         isCatchAll: Bool = false,
         isCollapsed: Bool = false,
@@ -381,6 +430,7 @@ struct DockSegment: Identifiable, Codable, Equatable, Hashable, Sendable {
         self.tintOpacity = tintOpacity
         self.rules = rules
         self.pinnedBundleIDs = pinnedBundleIDs
+        self.pinnedLinks = pinnedLinks
         self.excludedBundleIDs = excludedBundleIDs
         self.isCatchAll = isCatchAll
         self.isCollapsed = isCollapsed
@@ -393,7 +443,7 @@ struct DockSegment: Identifiable, Codable, Equatable, Hashable, Sendable {
 
     private enum CodingKeys: String, CodingKey {
         case id, name, symbolName, color, tintOpacity, rules
-        case pinnedBundleIDs, excludedBundleIDs, isCatchAll, isCollapsed, isEnabled, templateID
+        case pinnedBundleIDs, pinnedLinks, excludedBundleIDs, isCatchAll, isCollapsed, isEnabled, templateID
         case showLabel, showSymbolInLabel, labelAlignmentOverride
     }
 
@@ -406,6 +456,7 @@ struct DockSegment: Identifiable, Codable, Equatable, Hashable, Sendable {
         tintOpacity = try c.decode(Double.self, forKey: .tintOpacity)
         rules = try c.decode(SegmentRule.self, forKey: .rules)
         pinnedBundleIDs = try c.decodeIfPresent([String].self, forKey: .pinnedBundleIDs) ?? []
+        pinnedLinks = try c.decodeIfPresent([DockLinkItem].self, forKey: .pinnedLinks) ?? []
         excludedBundleIDs = try c.decodeIfPresent([String].self, forKey: .excludedBundleIDs) ?? []
         isCatchAll = try c.decodeIfPresent(Bool.self, forKey: .isCatchAll) ?? false
         isCollapsed = try c.decodeIfPresent(Bool.self, forKey: .isCollapsed) ?? false
@@ -633,13 +684,43 @@ struct DockConfiguration: Codable {
     var segments: [DockSegment]
     var settings: DockSettings
     var lastUsedTimestamps: [String: Date]
+    var customAppearances: [String: CustomItemAppearance]
+
+    init(
+        segments: [DockSegment],
+        settings: DockSettings,
+        lastUsedTimestamps: [String: Date],
+        customAppearances: [String: CustomItemAppearance] = [:]
+    ) {
+        self.segments = segments
+        self.settings = settings
+        self.lastUsedTimestamps = lastUsedTimestamps
+        self.customAppearances = customAppearances
+    }
+
+    private enum CodingKeys: String, CodingKey {
+        case segments, settings, lastUsedTimestamps, customAppearances
+    }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        segments = try c.decode([DockSegment].self, forKey: .segments)
+        settings = try c.decode(DockSettings.self, forKey: .settings)
+        lastUsedTimestamps = try c.decodeIfPresent([String: Date].self, forKey: .lastUsedTimestamps) ?? [:]
+        customAppearances = try c.decodeIfPresent([String: CustomItemAppearance].self, forKey: .customAppearances) ?? [:]
+    }
 }
 
 struct BucketedSegment: Identifiable {
     let segment: DockSegment
     let apps: [DockAppItem]
+    let links: [DockLinkItem]
 
     var id: UUID { segment.id }
+
+    var totalItemCount: Int {
+        apps.count + links.count
+    }
 
     var activeSessionCount: Int {
         apps.filter { $0.hasActiveSession }.count
@@ -650,6 +731,8 @@ struct BucketedSegment: Identifiable {
     }
 
     var latestUsedDate: Date {
-        apps.map(\.lastUsedDate).max() ?? .distantPast
+        let maxApp = apps.map(\.lastUsedDate).max() ?? .distantPast
+        let maxLink = links.map(\.lastUsedDate).max() ?? .distantPast
+        return max(maxApp, maxLink)
     }
 }

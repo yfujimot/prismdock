@@ -1112,6 +1112,149 @@
     color: var(--text-dim);
   }
 
+  /* Auto-Detection & Config Visual Stage */
+  .config-visual-canvas {
+    position: relative;
+    min-height: 390px;
+    border-radius: 30px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background:
+      radial-gradient(360px 260px at 20% 24%, rgba(56, 189, 248, 0.28), transparent 70%),
+      radial-gradient(340px 260px at 80% 78%, rgba(124, 92, 255, 0.28), transparent 70%),
+      rgba(10, 12, 22, 0.78);
+    overflow: hidden;
+    padding: 26px;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 14px;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+
+  .signal-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+
+  .signal-card {
+    padding: 12px 14px;
+    border-radius: 16px;
+    background: rgba(15, 19, 32, 0.86);
+    border: 1px solid rgba(255, 255, 255, 0.11);
+    transition: border-color 0.35s ease, box-shadow 0.35s ease, transform 0.35s var(--ease-silky);
+  }
+
+  .signal-card.lit {
+    border-color: rgba(167, 139, 250, 0.72);
+    box-shadow: 0 10px 28px rgba(124, 92, 255, 0.28);
+    transform: translateY(-2px);
+  }
+
+  .signal-card strong {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 12px;
+    color: #fff;
+    margin-bottom: 4px;
+  }
+
+  .signal-card span {
+    display: block;
+    font-size: 11px;
+    color: var(--text-dim);
+    line-height: 1.4;
+  }
+
+  .route-result-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    flex-wrap: wrap;
+    padding: 11px 14px;
+    border-radius: 15px;
+    background: rgba(0, 0, 0, 0.42);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    font-size: 12px;
+  }
+
+  .route-arrow {
+    color: #7dd3fc;
+    font-weight: 800;
+  }
+
+  /* Drop Apps, Links & Custom Icon Studio Visual */
+  .drop-visual-canvas {
+    position: relative;
+    min-height: 390px;
+    border-radius: 30px;
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    background:
+      radial-gradient(380px 260px at 78% 20%, rgba(244, 63, 94, 0.24), transparent 70%),
+      radial-gradient(360px 260px at 22% 80%, rgba(14, 165, 233, 0.28), transparent 70%),
+      rgba(10, 12, 22, 0.78);
+    overflow: hidden;
+    padding: 26px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 16px;
+    box-shadow: 0 30px 80px rgba(0, 0, 0, 0.55), inset 0 1px 0 rgba(255, 255, 255, 0.18);
+  }
+
+  .drag-chips-row {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 8px;
+  }
+
+  .drag-pill-preview {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    padding: 7px 12px;
+    border-radius: 12px;
+    background: rgba(15, 19, 32, 0.88);
+    border: 1px dashed rgba(255, 255, 255, 0.30);
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #e2e8f0;
+    box-shadow: 0 10px 24px rgba(0, 0, 0, 0.38);
+  }
+
+  .custom-icon-demo-tile {
+    width: 44px;
+    height: 44px;
+    border-radius: 12px;
+    display: grid;
+    place-items: center;
+    font-size: 19px;
+    font-weight: 800;
+    color: #fff;
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.42), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+    transition: all 0.42s var(--ease-silky);
+    position: relative;
+  }
+
+  .link-corner-dot {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    background: #0ea5e9;
+    border: 1.5px solid #fff;
+    display: grid;
+    place-items: center;
+    font-size: 8px;
+    font-weight: 800;
+  }
+
   /* Compact Native Spec Ribbon (Not a table!) */
   .spec-ribbon {
     display: flex;
@@ -1374,9 +1517,9 @@
       <div class="nav-links">
         <a href="#capture">60fps Capture</a>
         <a href="#demo">Live Stage</a>
-        <a href="#buckets">Buckets</a>
+        <a href="#autodetect">Auto-Detect</a>
+        <a href="#drops">Apps &amp; Links</a>
         <a href="#space">Space</a>
-        <a href="#studio">Tag Studio</a>
         <a href="#pricing">Pricing</a>
       </div>
 
@@ -1563,6 +1706,140 @@
           <div class="visual-pills">
             <span class="stat-pill">✦ 1-Click Suggestions <em>or Empty List</em></span>
             <span class="stat-pill">⚡ Live Recency <em>Active windows first</em></span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PARALLAX SHOWCASE 1B: AUTO-DETECTION & DEEP CONFIG ENGINE -->
+  <section class="showcase-band" id="autodetect">
+    <div class="container">
+      <div class="showcase-grid reversed">
+        <div data-parallax="-0.04" data-parallax-max="18">
+          <div class="callout-kicker" style="color:#7dd3fc;">⚡ Smart Auto-Detection &amp; Config</div>
+          <h2 class="callout-title">Zero setup to start. Deep rules when you want them.</h2>
+          <p class="callout-lead">
+            PrismDock detects running sessions, active on-screen windows, Spotlight recency, and macOS app categories automatically—while letting you fine-tune keywords, priority order, and per-segment overrides anytime.
+          </p>
+          <div class="visual-pills">
+            <span class="stat-pill">✦ Keyword &amp; Category Rules</span>
+            <span class="stat-pill">⚡ Live Window Counting</span>
+            <span class="stat-pill">↺ Spotlight Recency</span>
+          </div>
+        </div>
+
+        <div class="config-visual-canvas" id="autoDetectCanvas">
+          <div style="display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:8px;">
+            <span style="font-size:11px;font-weight:700;letter-spacing:0.07em;text-transform:uppercase;color:var(--text-dim);">Test Auto-Detection Routing</span>
+            <div class="chip-bar" style="margin-top:0;" id="detectTestChips">
+              <button class="suggest-chip on" data-detect="cursor" style="--c:#7c5cff;"><span class="chip-dot"></span>Cursor</button>
+              <button class="suggest-chip" data-detect="egolite" style="--c:#0ea5e9;"><span class="chip-dot"></span>ego lite</button>
+              <button class="suggest-chip" data-detect="slack" style="--c:#10b981;"><span class="chip-dot"></span>Slack</button>
+              <button class="suggest-chip" data-detect="xcode" style="--c:#a78bfa;"><span class="chip-dot"></span>Xcode</button>
+            </div>
+          </div>
+
+          <div class="signal-grid" data-parallax="-0.03" data-parallax-max="10">
+            <div class="signal-card lit" id="sigKeyword">
+              <strong>🏷 Keyword &amp; Bundle Match</strong>
+              <span id="sigKeywordDesc">Matched keyword "cursor" → Priority #1 Coding Agents</span>
+            </div>
+            <div class="signal-card" id="sigCategory">
+              <strong>◫ macOS App Category</strong>
+              <span id="sigCategoryDesc">LSApplicationCategoryType: developer-tools</span>
+            </div>
+            <div class="signal-card lit" id="sigWindows">
+              <strong>⬓ Active Window Detection</strong>
+              <span id="sigWindowsDesc">3 on-screen windows detected (zero permissions)</span>
+            </div>
+            <div class="signal-card lit" id="sigSpotlight">
+              <strong>⏱ Spotlight Last-Used</strong>
+              <span id="sigSpotlightDesc">Activated 4s ago → Promoted to Slot #1</span>
+            </div>
+          </div>
+
+          <div class="route-result-bar" id="routeResultBar" data-parallax="0.03" data-parallax-max="10">
+            <span><strong style="color:#fff;">Cursor.app</strong> <span class="route-arrow">→</span> <strong style="color:#c4b5fd;">Coding Agents (Slot #1)</strong></span>
+            <span style="color:#6ee7b7;font-weight:600;font-size:11px;">✓ Auto-bucketed</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- PARALLAX SHOWCASE 1C: ON-THE-FLY DRAG-DROP APPS, WEB LINKS & CUSTOM ICONS -->
+  <section class="showcase-band" id="drops">
+    <div class="container">
+      <div class="showcase-grid">
+        <div class="drop-visual-canvas mode-solid" id="dropsCanvas">
+          <div class="drag-chips-row" data-parallax="-0.04" data-parallax-max="12">
+            <span class="drag-pill-preview">📦 Finder .app → Drop into any segment</span>
+            <span class="drag-pill-preview">🌐 https://linear.app → Opens in default browser</span>
+          </div>
+
+          <div class="segment-pod" style="--seg-core:#0ea5e9;--seg-crest:#bae6fd;--seg-warm:#22d3ee;--seg-deep:#083358;--seg-cool:#2563eb;--seg-orb:rgba(186,230,253,0.85);--seg-glow:rgba(14,165,233,0.42);--seg-tint-top:rgba(14,165,233,0.44);--seg-tint-bot:rgba(14,165,233,0.20);--seg-tint-clear:rgba(14,165,233,0.16);--seg-delay:-1.2s;min-width:290px;" data-parallax="0.04" data-parallax-max="12">
+            <div class="segment-surface">
+              <div class="surface-aurora-primary"></div>
+              <div class="surface-aurora-secondary"></div>
+            </div>
+            <div class="segment-rim"></div>
+            <div class="segment-content">
+              <div class="segment-tag-row align-left" data-tag-row="browsers">
+                <span class="segment-tag tag-style-tinted" style="cursor:default;">
+                  <span>◎</span><span>Browsers &amp; Web</span><span class="session-pill"><span class="session-dot"></span>2</span>
+                </span>
+              </div>
+              <div class="icons-row" style="align-items:center;">
+                <div class="dock-app active-session" style="cursor:default;">
+                  <span class="app-icon-box" style="background:linear-gradient(135deg,#38bdf8,#1d4ed8);">Ch</span>
+                  <span class="app-indicator"></span>
+                </div>
+                <div class="dock-app active-session" style="cursor:default;">
+                  <span class="app-icon-box" style="background:linear-gradient(135deg,#0f766e,#14b8a6);">eg</span>
+                  <span class="app-indicator"></span>
+                </div>
+                <div style="width:1.5px;height:28px;background:rgba(255,255,255,0.28);border-radius:99px;margin:0 3px 6px;"></div>
+                <div class="dock-app" style="cursor:default;">
+                  <div class="custom-icon-demo-tile" id="customIconTile" style="background:linear-gradient(135deg,#f8fafc,#cbd5e1);color:#0f172a;">
+                    <span id="customIconGlyph">Li</span>
+                    <span class="link-corner-dot">↗</span>
+                  </div>
+                  <span style="font-size:8px;color:rgba(255,255,255,0.72);font-weight:700;">↗</span>
+                </div>
+                <div class="dock-app" style="cursor:default;">
+                  <div class="custom-icon-demo-tile" style="background:linear-gradient(135deg,#7c5cff,#4338ca);">
+                    <span>⚡</span>
+                    <span class="link-corner-dot">↗</span>
+                  </div>
+                  <span style="font-size:8px;color:rgba(255,255,255,0.72);font-weight:700;">↗</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;justify-content:center;">
+            <span class="ctrl-label">Customize Icon</span>
+            <div class="seg-pills" id="iconKindPicker">
+              <span class="seg-slider"></span>
+              <button class="seg-pill-btn active" data-icon-kind="favicon">Auto Favicon</button>
+              <button class="seg-pill-btn" data-icon-kind="symbol">SF Symbol</button>
+              <button class="seg-pill-btn" data-icon-kind="emoji">Emoji Tile</button>
+              <button class="seg-pill-btn" data-icon-kind="image">Custom PNG</button>
+            </div>
+          </div>
+        </div>
+
+        <div data-parallax="-0.04" data-parallax-max="18">
+          <div class="callout-kicker" style="color:#fda4af;">✦ On-the-Fly Customization</div>
+          <h2 class="callout-title">Drop apps. Drop links. Customize any icon.</h2>
+          <p class="callout-lead">
+            Drag any <code>.app</code> from Finder or any URL straight from your browser onto a segment. Links open right in your default browser with auto-fetched favicons—or swap any app or link icon for a custom PNG, SF Symbol, or Emoji tile.
+          </p>
+          <div class="visual-pills">
+            <span class="stat-pill">📦 Drag-Drop .app <em>Instant pin</em></span>
+            <span class="stat-pill">🌐 Pinned Web Links <em>Opens in default browser</em></span>
+            <span class="stat-pill">🎨 Custom Icons <em>PNG · Symbol · Emoji</em></span>
           </div>
         </div>
       </div>
@@ -2137,7 +2414,7 @@
     const beforeRects = new Map();
     tagEls.forEach(el => beforeRects.set(el, el.getBoundingClientRect().left));
 
-    ["macStage", "bucketsCanvas", "spaceCanvas", "studioHeroStage"].forEach(id => {
+    ["macStage", "bucketsCanvas", "dropsCanvas", "spaceCanvas", "studioHeroStage"].forEach(id => {
       const el = document.getElementById(id);
       if (!el) return;
       el.classList.remove("mode-solid", "mode-glass-grad", "mode-glass", "mode-clear");
@@ -2387,6 +2664,82 @@
   });
   checkoutModal?.addEventListener("click", (e) => {
     if (e.target === checkoutModal) checkoutModal.classList.remove("open");
+  });
+
+  // Interactive Auto-Detection Demo Chips
+  const detectProfiles = {
+    cursor: {
+      kw: 'Matched keyword "cursor" → Priority #1 Coding Agents',
+      cat: 'LSApplicationCategoryType: developer-tools',
+      win: '3 on-screen windows detected (zero permissions)',
+      spot: 'Activated 4s ago → Promoted to Slot #1',
+      result: '<strong style="color:#fff;">Cursor.app</strong> <span class="route-arrow">→</span> <strong style="color:#c4b5fd;">Coding Agents (Slot #1)</strong>',
+      lit: ["sigKeyword", "sigWindows", "sigSpotlight"]
+    },
+    egolite: {
+      kw: 'Matched keyword "ego lite" → Priority #2 Browsers & Web',
+      cat: 'No App Store category needed — keyword rule matched',
+      win: '2 on-screen windows detected (active session)',
+      spot: 'Used 1m ago → Sorted ahead of idle Safari',
+      result: '<strong style="color:#fff;">ego lite.app</strong> <span class="route-arrow">→</span> <strong style="color:#7dd3fc;">Browsers & Web (Slot #2)</strong>',
+      lit: ["sigKeyword", "sigWindows", "sigSpotlight"]
+    },
+    slack: {
+      kw: 'Matched keyword "slack" + social-networking category',
+      cat: 'LSApplicationCategoryType: social-networking',
+      win: '1 on-screen window detected (active session)',
+      spot: 'Used 6m ago → Sorted #1 in Communication',
+      result: '<strong style="color:#fff;">Slack.app</strong> <span class="route-arrow">→</span> <strong style="color:#6ee7b7;">Communication (Slot #1)</strong>',
+      lit: ["sigKeyword", "sigCategory", "sigWindows"]
+    },
+    xcode: {
+      kw: 'Auto-matched via macOS Developer Tools category',
+      cat: 'LSApplicationCategoryType: developer-tools',
+      win: '2 active workspace windows detected',
+      spot: 'Seeded from Spotlight kMDItemLastUsedDate',
+      result: '<strong style="color:#fff;">Xcode.app</strong> <span class="route-arrow">→</span> <strong style="color:#c4b5fd;">Coding Agents (Slot #2)</strong>',
+      lit: ["sigCategory", "sigWindows", "sigSpotlight"]
+    }
+  };
+
+  document.querySelectorAll("#detectTestChips [data-detect]").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const p = detectProfiles[btn.dataset.detect];
+      if (!p) return;
+      document.querySelectorAll("#detectTestChips [data-detect]").forEach(b => b.classList.toggle("on", b === btn));
+      document.getElementById("sigKeywordDesc").textContent = p.kw;
+      document.getElementById("sigCategoryDesc").textContent = p.cat;
+      document.getElementById("sigWindowsDesc").textContent = p.win;
+      document.getElementById("sigSpotlightDesc").textContent = p.spot;
+      document.getElementById("routeResultBar").innerHTML = `<span>${p.result}</span><span style="color:#6ee7b7;font-weight:600;font-size:11px;">✓ Auto-bucketed</span>`;
+      ["sigKeyword", "sigCategory", "sigWindows", "sigSpotlight"].forEach(id => {
+        document.getElementById(id)?.classList.toggle("lit", p.lit.includes(id));
+      });
+    });
+  });
+
+  // Interactive Custom Icon Kind Demo
+  const iconKindStyles = {
+    favicon: { bg: "linear-gradient(135deg,#f8fafc,#cbd5e1)", color: "#0f172a", glyph: "Li" },
+    symbol:  { bg: "linear-gradient(135deg,#8b6cff,#4338ca)", color: "#ffffff", glyph: "✦" },
+    emoji:   { bg: "linear-gradient(135deg,#f43f5e,#be123c)", color: "#ffffff", glyph: "🚀" },
+    image:   { bg: "conic-gradient(from 40deg,#0ea5e9,#7c5cff,#ec4899,#0ea5e9)", color: "#ffffff", glyph: "◈" }
+  };
+
+  document.querySelectorAll("#iconKindPicker .seg-pill-btn").forEach(btn => {
+    btn.addEventListener("click", () => {
+      const spec = iconKindStyles[btn.dataset.iconKind];
+      if (!spec) return;
+      document.querySelectorAll("#iconKindPicker .seg-pill-btn").forEach(b => b.classList.toggle("active", b === btn));
+      const tile = document.getElementById("customIconTile");
+      const glyph = document.getElementById("customIconGlyph");
+      if (tile && glyph) {
+        tile.style.background = spec.bg;
+        tile.style.color = spec.color;
+        glyph.textContent = spec.glyph;
+      }
+      updateSlider(document.getElementById("iconKindPicker"));
+    });
   });
 
   // Real 60fps Capture Video Controls & Live Phase Sync

@@ -15,6 +15,8 @@ final class DockStore {
     var isAutoDodging: Bool = false
     var isPeekingOverlappingWindow: Bool = false
     var isDraggingExternalItem: Bool = false
+    var customAppearances: [String: CustomItemAppearance] = [:]
+    var iconRevision: Int = 0
 
     var isEffectivelyMinimized: Bool {
         if isDraggingExternalItem { return false }
@@ -65,10 +67,12 @@ final class DockStore {
             self.segments = decoded.segments
             self.settings = decoded.settings
             self.lastUsedTimestamps = decoded.lastUsedTimestamps
+            self.customAppearances = decoded.customAppearances
         } else {
             self.segments = SegmentSuggestions.starterSegments()
             self.settings = DockSettings()
             self.lastUsedTimestamps = [:]
+            self.customAppearances = [:]
             scheduleSave()
         }
     }
@@ -86,7 +90,8 @@ final class DockStore {
         let config = DockConfiguration(
             segments: segments,
             settings: settings,
-            lastUsedTimestamps: lastUsedTimestamps
+            lastUsedTimestamps: lastUsedTimestamps,
+            customAppearances: customAppearances
         )
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.prettyPrinted, .sortedKeys]
@@ -273,11 +278,17 @@ final class DockStore {
         var result: [BucketedSegment] = []
         for segment in enabledSegments {
             let rawApps = buckets[segment.id] ?? []
-            if rawApps.isEmpty && !settings.showEmptySegments {
+            let sortedLinks = segment.pinnedLinks.sorted { lhs, rhs in
+                if settings.sortMode == .alphabetical {
+                    return displayName(for: lhs).localizedCaseInsensitiveCompare(displayName(for: rhs)) == .orderedAscending
+                }
+                return lhs.lastUsedDate > rhs.lastUsedDate
+            }
+            if rawApps.isEmpty && sortedLinks.isEmpty && !settings.showEmptySegments {
                 continue
             }
             let sortedApps = sortApps(rawApps, mode: settings.sortMode)
-            result.append(BucketedSegment(segment: segment, apps: sortedApps))
+            result.append(BucketedSegment(segment: segment, apps: sortedApps, links: sortedLinks))
         }
 
         // 5. Optional dynamic segment prioritization by active session & recency
@@ -492,6 +503,164 @@ final class DockStore {
             }
         }
         commitMutation()
+    }
+
+    // MARK: - On-the-Fly Drag & Drop Apps, Web Links & Custom Icons
+
+    func displayName(for app: DockAppItem) -> String {
+        if let custom = customAppearances[app.bundleIdentifier]?.customName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !custom.isEmpty {
+            return custom
+        }
+        return app.name
+    }
+
+    func displayName(for link: DockLinkItem) -> String {
+        if let custom = customAppearances[link.appearanceKey]?.customName?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !custom.isEmpty {
+            return custom
+        }
+        return link.title
+    }
+
+    func updateCustomAppearance(for key: String, appearance: CustomItemAppearance?) {
+        if let appearance, !appearance.isEmpty {
+            customAppearances[key] = appearance
+        } else {
+            customAppearances.removeValue(forKey: key)
+        }
+        IconCache.shared.invalidateCustom(for: key)
+        iconRevision += 1
+        commitMutation()
+    }
+
+    func bumpIconRevision() {
+        iconRevision += 1
+    }
+
+    @discardableResult
+    func handleDroppedURLs(_ urls: [URL], intoSegment targetID: UUID) -> Bool {
+        var handled = false
+        for url in urls {
+            if url.isFileURL {
+                let ext = url.pathExtension.lowercased()
+                if ext == "app", let info = AppScanner.inspectAppBundle(at: url) {
+                    installedAppsByBundleID[info.bundleIdentifier] = info
+                    if !installedApps.contains(where: { $0.bundleIdentifier == info.bundleIdentifier }) {
+                        installedApps.append(info)
+                    }
+                    assignApp(bundleID: info.bundleIdentifier, toSegment: targetID)
+                    handled = true
+                } else if ext == "webloc", let webURL = AppScanner.extractURLFromWebloc(at: url) {
+                    let title = url.deletingPathExtension().lastPathComponent
+                    addLink(urlString: webURL.absoluteString, title: title, toSegment: targetID)
+                    handled = true
+                }
+            } else if let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https" {
+                addLink(urlString: url.absoluteString, title: nil, toSegment: targetID)
+                handled = true
+            }
+        }
+        return handled
+    }
+
+    @discardableResult
+    func handleDroppedString(_ raw: String, intoSegment targetID: UUID) -> Bool {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty else { return false }
+
+        // Check if dragging an existing pinned link between segments ("link:<uuid>")
+        if trimmed.hasPrefix("link:"),
+           let linkID = UUID(uuidString: String(trimmed.dropFirst(5))) {
+            moveLink(id: linkID, toSegment: targetID)
+            return true
+        }
+
+        // Check if dragging a web URL string (e.g. from browser address bar or text selection)
+        if let url = normalizedWebURL(from: trimmed) {
+            addLink(urlString: url.absoluteString, title: nil, toSegment: targetID)
+            return true
+        }
+
+        // Otherwise treat as an app bundle identifier dragged from another segment
+        assignApp(bundleID: trimmed, toSegment: targetID)
+        return true
+    }
+
+    func normalizedWebURL(from raw: String) -> URL? {
+        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        if trimmed.lowercased().hasPrefix("http://") || trimmed.lowercased().hasPrefix("https://") {
+            return URL(string: trimmed)
+        }
+        // Handle bare domains like "github.com/org" when explicitly entered in Add Link UI
+        if !trimmed.contains(" "), trimmed.contains("."), !trimmed.hasPrefix("com."), !trimmed.hasPrefix("org."), !trimmed.hasPrefix("io.") {
+            return URL(string: "https://\(trimmed)")
+        }
+        return nil
+    }
+
+    @discardableResult
+    func addLink(urlString: String, title: String?, toSegment segmentID: UUID) -> DockLinkItem? {
+        let normalizedStr: String
+        if urlString.lowercased().hasPrefix("http://") || urlString.lowercased().hasPrefix("https://") {
+            normalizedStr = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        } else {
+            normalizedStr = "https://" + urlString.trimmingCharacters(in: .whitespacesAndNewlines)
+        }
+        guard let url = URL(string: normalizedStr),
+              let idx = segments.firstIndex(where: { $0.id == segmentID }) else {
+            return nil
+        }
+
+        // Avoid exact duplicate URL in same segment
+        if let existing = segments[idx].pinnedLinks.first(where: { $0.urlString.caseInsensitiveCompare(normalizedStr) == .orderedSame }) {
+            return existing
+        }
+
+        let cleanTitle: String = {
+            if let t = title?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty {
+                return t
+            }
+            let host = (url.host ?? normalizedStr).replacingOccurrences(of: "^www\\.", with: "", options: .regularExpression)
+            let base = host.split(separator: ".").first.map(String.init) ?? host
+            return base.prefix(1).uppercased() + base.dropFirst()
+        }()
+
+        let item = DockLinkItem(title: cleanTitle, urlString: normalizedStr, lastUsedDate: Date())
+        segments[idx].pinnedLinks.insert(item, at: 0)
+        commitMutation()
+        return item
+    }
+
+    func openLink(_ link: DockLinkItem, inSegment segmentID: UUID) {
+        guard let url = link.url else { return }
+        if let sIdx = segments.firstIndex(where: { $0.id == segmentID }),
+           let lIdx = segments[sIdx].pinnedLinks.firstIndex(where: { $0.id == link.id }) {
+            segments[sIdx].pinnedLinks[lIdx].lastUsedDate = Date()
+            commitMutation()
+        }
+        NSWorkspace.shared.open(url)
+    }
+
+    func removeLink(id: UUID, fromSegment segmentID: UUID) {
+        guard let idx = segments.firstIndex(where: { $0.id == segmentID }) else { return }
+        segments[idx].pinnedLinks.removeAll { $0.id == id }
+        customAppearances.removeValue(forKey: "link:\(id.uuidString)")
+        commitMutation()
+    }
+
+    func moveLink(id: UUID, toSegment targetID: UUID) {
+        var found: DockLinkItem?
+        for idx in segments.indices {
+            if let lIdx = segments[idx].pinnedLinks.firstIndex(where: { $0.id == id }) {
+                found = segments[idx].pinnedLinks.remove(at: lIdx)
+                break
+            }
+        }
+        if let found, let tIdx = segments.firstIndex(where: { $0.id == targetID }) {
+            segments[tIdx].pinnedLinks.insert(found, at: 0)
+            commitMutation()
+        }
     }
 
     func togglePin(bundleID: String, inSegment segmentID: UUID) {
