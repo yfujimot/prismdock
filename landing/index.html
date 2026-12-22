@@ -384,9 +384,11 @@
 
   .capture-progress-bar {
     height: 100%;
-    width: 0%;
+    width: 100%;
+    transform-origin: left center;
+    transform: scaleX(0);
+    will-change: transform;
     background: linear-gradient(90deg, #a78bfa, #38bdf8, #34d399);
-    transition: width 0.08s linear;
   }
 
   /* Animated Sliding Segmented Control */
@@ -2302,8 +2304,32 @@
     if (state.autoCycle) setAutoCycle(false);
   }
 
+  let lastCapturePhase = -1;
+  function updateCaptureProgress() {
+    if (!capVideo || !capProgress) return;
+    const dur = capVideo.duration;
+    if (!dur || !isFinite(dur)) return;
+    const t = capVideo.currentTime || 0;
+    const ratio = Math.max(0, Math.min(1, t / dur));
+    capProgress.style.transform = `scaleX(${ratio})`;
+
+    let phase = 0;
+    if (t < 1.55) phase = 0;
+    else if (t < 3.0) phase = 1;
+    else if (t < 6.8) phase = 2;
+    else phase = 3;
+
+    if (phase !== lastCapturePhase) {
+      lastCapturePhase = phase;
+      document.querySelectorAll("#capturePhases .phase-chip").forEach(chip => {
+        chip.classList.toggle("active", parseInt(chip.dataset.phase, 10) === phase);
+      });
+    }
+  }
+
   function mainLoop(now) {
     updateParallax();
+    updateCaptureProgress();
     if (state.autoCycle && !isEffectivelyMinimized()) {
       const elapsed = now - cycleStartTime;
       const pct = Math.min(100, (elapsed / CYCLE_MS) * 100);
@@ -2400,22 +2426,6 @@
   const vidNormalBtn = document.getElementById("vidNormalBtn");
 
   if (capVideo) {
-    capVideo.addEventListener("timeupdate", () => {
-      const dur = capVideo.duration || 9.0;
-      const t = capVideo.currentTime || 0;
-      if (capProgress) capProgress.style.width = `${Math.min(100, (t / dur) * 100)}%`;
-
-      let phase = 0;
-      if (t < 1.55) phase = 0;
-      else if (t < 3.0) phase = 1;
-      else if (t < 6.8) phase = 2;
-      else phase = 3;
-
-      document.querySelectorAll("#capturePhases .phase-chip").forEach(chip => {
-        chip.classList.toggle("active", parseInt(chip.dataset.phase, 10) === phase);
-      });
-    });
-
     vidPlayBtn?.addEventListener("click", () => {
       if (capVideo.paused) {
         capVideo.play().catch(() => {});
