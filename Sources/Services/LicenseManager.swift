@@ -59,11 +59,11 @@ struct LicenseStorefrontConfig {
     /// Polar.sh is the default Merchant of Record & automated license key provider.
     /// Paste your Polar Organization UUID and Checkout Link URLs below once created at https://polar.sh.
     static let defaultProvider: LicenseProvider = .polar
-    static let polarOrganizationID: String = ""
+    static let polarOrganizationID: String = "c37c6887-262a-4e57-9610-9107b15d7554"
     static let gumroadProductID: String = ""
     static let pricingPageURL = URL(string: "https://prismdock-yf.netlify.app/#pricing")!
-    static let soloCheckoutURL = URL(string: "https://prismdock-yf.netlify.app/#pricing")!
-    static let proCheckoutURL = URL(string: "https://prismdock-yf.netlify.app/#pricing")!
+    static let soloCheckoutURL = URL(string: "https://buy.polar.sh/polar_cl_5ryDiyyIMJvCtjELaA1JHfo4NzHo6zv3gQ72B4btwbd")!
+    static let proCheckoutURL = URL(string: "https://buy.polar.sh/polar_cl_fbB6j2mCCKUvUujMolU4FjRQOPcWSAstcLLKA0Q7FwJ")!
     static let trialDurationDays: Int = 7
 }
 
@@ -288,9 +288,6 @@ final class LicenseManager {
     }
 
     private func inferProvider(for key: String) -> LicenseProvider {
-        if key.uppercased().hasPrefix("PRISM-") {
-            return .yfAppsDirect
-        }
         if !LicenseStorefrontConfig.polarOrganizationID.isEmpty {
             return .polar
         }
