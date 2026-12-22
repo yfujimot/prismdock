@@ -251,7 +251,7 @@ final class FloatingDockController {
                 store.isAutoDodging = false
                 store.isPeekingOverlappingWindow = false
             }
-            if mouseInDock || nearEdge || store.isEffectivelyMinimized {
+            if store.isDraggingExternalItem || mouseInDock || nearEdge || store.isEffectivelyMinimized {
                 setPanelLevel(.floating)
             } else {
                 let overlapping = WindowSpaceManager.hasOverlappingAppWindow(withAppKitRect: visualRect)
@@ -305,23 +305,75 @@ final class FloatingDockController {
         }
     }
 
-    // MARK: - Mouse & Auto-Hide Monitors
+    // MARK: - Mouse, Drag-Hover & Auto-Hide Monitors
 
     private func setupMouseMonitors() {
-        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: [.mouseMoved]) { [weak self] _ in
+        let mask: NSEvent.EventTypeMask = [.mouseMoved, .leftMouseDragged, .leftMouseUp]
+        globalMouseMonitor = NSEvent.addGlobalMonitorForEvents(matching: mask) { [weak self] event in
+            let type = event.type
             Task { @MainActor [weak self] in
-                self?.handleMouseMoved(NSEvent.mouseLocation)
+                self?.handlePointerEvent(type: type, mouseLocation: NSEvent.mouseLocation)
             }
         }
-        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: [.mouseMoved]) { [weak self] event in
+        localMouseMonitor = NSEvent.addLocalMonitorForEvents(matching: mask) { [weak self] event in
+            let type = event.type
             Task { @MainActor [weak self] in
-                self?.handleMouseMoved(NSEvent.mouseLocation)
+                self?.handlePointerEvent(type: type, mouseLocation: NSEvent.mouseLocation)
             }
             return event
         }
     }
 
+    private func handlePointerEvent(type: NSEvent.EventType, mouseLocation: NSPoint) {
+        if type == .leftMouseUp {
+            if store.isDraggingExternalItem {
+                // Slight delay so SwiftUI dropDestination finishes handling the drop before re-tucking
+                DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+                    guard let self else { return }
+                    if NSEvent.pressedMouseButtons == 0 {
+                        self.store.isDraggingExternalItem = false
+                        self.evaluateWindowSpace()
+                    }
+                }
+            }
+            return
+        }
+
+        if type == .leftMouseDragged {
+            handleDragHover(mouseLocation: mouseLocation)
+            return
+        }
+
+        handleMouseMoved(mouseLocation)
+    }
+
+    private func handleDragHover(mouseLocation: NSPoint) {
+        guard store.isDockVisible, let screen = targetScreen() else { return }
+        let hitZone = activeInteractiveRect().insetBy(dx: -24, dy: -20)
+        let nearEdge = isMouseNearDockEdge(mouseLocation, screen: screen)
+        let overExpandedDock = panel.frame.insetBy(dx: -20, dy: -20).contains(mouseLocation)
+
+        if hitZone.contains(mouseLocation) || nearEdge {
+            if !store.isDraggingExternalItem {
+                store.isDraggingExternalItem = true
+            }
+            if isAutoHiddenAway {
+                isAutoHiddenAway = false
+                applyAutoHideVisibility()
+            }
+            setPanelLevel(.floating)
+            panel.orderFrontRegardless()
+        } else if store.isDraggingExternalItem && !overExpandedDock {
+            store.isDraggingExternalItem = false
+            evaluateWindowSpace()
+        }
+    }
+
     private func handleMouseMoved(_ mouseLocation: NSPoint) {
+        if store.isDraggingExternalItem && NSEvent.pressedMouseButtons == 0 {
+            store.isDraggingExternalItem = false
+        }
+
         evaluateAutoHide(mouseLocation: mouseLocation)
 
         guard store.isDockVisible, let screen = targetScreen() else { return }
@@ -381,7 +433,8 @@ final class FloatingDockController {
     }
 
     private func applyAutoHideVisibility() {
-        let targetAlpha: CGFloat = (store.settings.autoHide && isAutoHiddenAway) ? 0.0 : 1.0
+        let shouldHide = store.settings.autoHide && isAutoHiddenAway && !store.isDraggingExternalItem
+        let targetAlpha: CGFloat = shouldHide ? 0.0 : 1.0
         panel.ignoresMouseEvents = (targetAlpha == 0.0)
         NSAnimationContext.runAnimationGroup { ctx in
             ctx.duration = 0.28 * store.settings.animationScale

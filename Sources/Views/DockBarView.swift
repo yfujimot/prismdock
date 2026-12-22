@@ -8,6 +8,7 @@ struct DockBarView: View {
     let onSizeChanged: () -> Void
 
     @State private var hoveredAppID: String?
+    @State private var dropTargetedAppID: String?
     @State private var dropTargetedSegmentID: UUID?
     @State private var isHoveringMinimizedPill: Bool = false
 
@@ -171,6 +172,13 @@ struct DockBarView: View {
             // When auto-dodging an overlapping window (not manually minimized), hovering the pill peeks open the dock!
             if hovering && store.isAutoDodging && !store.isUserMinimized {
                 store.isPeekingOverlappingWindow = true
+            }
+        }
+        .dropDestination(for: URL.self) { _, _ in
+            return false
+        } isTargeted: { targeted in
+            if targeted {
+                store.isDraggingExternalItem = true
             }
         }
         .help("Hover or click to expand PrismDock")
@@ -391,6 +399,8 @@ struct DockBarView: View {
     @ViewBuilder
     private func dockIconView(app: DockAppItem, segment: DockSegment, accentColor: Color) -> some View {
         let isHovered = hoveredAppID == app.id
+        let isDropTargeted = dropTargetedAppID == app.id
+        let isElevated = isHovered || isDropTargeted
         let size = store.settings.iconSize
         let iconImage = IconCache.shared.icon(for: app.bundleIdentifier, bundleURL: app.bundleURL)
 
@@ -399,7 +409,16 @@ struct DockBarView: View {
                 store.activateOrLaunch(app: app)
             } label: {
                 ZStack {
-                    if app.isFrontmost {
+                    if isDropTargeted {
+                        RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+                            .fill(.white.opacity(0.32))
+                            .overlay(
+                                RoundedRectangle(cornerRadius: size * 0.30, style: .continuous)
+                                    .strokeBorder(.white, lineWidth: 2.0)
+                            )
+                            .frame(width: size + 10, height: size + 10)
+                            .shadow(color: .white.opacity(0.75), radius: 10, y: 1)
+                    } else if app.isFrontmost {
                         RoundedRectangle(cornerRadius: size * 0.28, style: .continuous)
                             .fill(.white.opacity(0.22))
                             .overlay(
@@ -415,20 +434,20 @@ struct DockBarView: View {
                         .interpolation(.high)
                         .aspectRatio(contentMode: .fit)
                         .frame(width: size, height: size)
-                        .opacity(app.isRunning ? 1.0 : 0.72)
-                        .saturation(app.isRunning ? 1.0 : 0.85)
-                        .shadow(color: .black.opacity(isHovered ? 0.34 : 0.22), radius: isHovered ? 8 : 4, y: isHovered ? 4 : 2)
+                        .opacity(app.isRunning || isDropTargeted ? 1.0 : 0.72)
+                        .saturation(app.isRunning || isDropTargeted ? 1.0 : 0.85)
+                        .shadow(color: .black.opacity(isElevated ? 0.38 : 0.22), radius: isElevated ? 9 : 4, y: isElevated ? 5 : 2)
                 }
                 .frame(width: size + 6, height: size + 6)
-                .scaleEffect(isHovered ? 1.18 : 1.0)
-                .offset(y: isHovered && !isVertical ? -5 : 0)
-                .animation(hoverSpring, value: isHovered)
+                .scaleEffect(isDropTargeted ? 1.24 : (isHovered ? 1.18 : 1.0))
+                .offset(y: isElevated && !isVertical ? (isDropTargeted ? -7 : -5) : 0)
+                .animation(hoverSpring, value: isElevated)
             }
             .buttonStyle(.plain)
             .overlay(alignment: .top) {
-                if isHovered && !isVertical {
-                    hoverTooltip(for: app, accentColor: accentColor)
-                        .offset(y: -34)
+                if isElevated && !isVertical {
+                    hoverTooltip(for: app, accentColor: accentColor, isDropTargeted: isDropTargeted)
+                        .offset(y: -36)
                         .transition(.opacity.combined(with: .scale(scale: 0.92, anchor: .bottom)))
                         .allowsHitTesting(false)
                 }
@@ -448,9 +467,20 @@ struct DockBarView: View {
                     .frame(width: 40, height: 40)
             }
             .dropDestination(for: URL.self) { urls, _ in
+                dropTargetedAppID = nil
+                store.isDraggingExternalItem = false
                 guard !urls.isEmpty else { return false }
                 store.openFiles(urls, with: app)
                 return true
+            } isTargeted: { targeted in
+                withAnimation(hoverSpring) {
+                    if targeted {
+                        dropTargetedAppID = app.id
+                        store.isDraggingExternalItem = true
+                    } else if dropTargetedAppID == app.id {
+                        dropTargetedAppID = nil
+                    }
+                }
             }
             .contextMenu {
                 appContextMenu(app: app, currentSegment: segment)
@@ -460,31 +490,40 @@ struct DockBarView: View {
                 activityIndicator(for: app, accentColor: accentColor)
             }
         }
-        .zIndex(isHovered ? 20 : 1)
+        .zIndex(isElevated ? 20 : 1)
     }
 
-    private func hoverTooltip(for app: DockAppItem, accentColor: Color) -> some View {
+    private func hoverTooltip(for app: DockAppItem, accentColor: Color, isDropTargeted: Bool = false) -> some View {
         HStack(spacing: 5) {
-            Text(app.name)
-                .font(.system(size: 11.5, weight: .semibold))
-                .foregroundStyle(.white)
+            if isDropTargeted {
+                Image(systemName: "arrow.down.doc.fill")
+                    .font(.system(size: 10.5, weight: .bold))
+                    .foregroundStyle(.white)
+                Text("Drop to open in \(app.name)")
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white)
+            } else {
+                Text(app.name)
+                    .font(.system(size: 11.5, weight: .semibold))
+                    .foregroundStyle(.white)
 
-            Text("·")
-                .foregroundStyle(.white.opacity(0.5))
+                Text("·")
+                    .foregroundStyle(.white.opacity(0.5))
 
-            Text(statusDescription(for: app))
-                .font(.system(size: 10.5, weight: .medium))
-                .foregroundStyle(.white.opacity(0.82))
+                Text(statusDescription(for: app))
+                    .font(.system(size: 10.5, weight: .medium))
+                    .foregroundStyle(.white.opacity(0.82))
+            }
         }
         .fixedSize()
         .padding(.horizontal, 10)
         .padding(.vertical, 4.5)
         .background(
             Capsule()
-                .fill(.black.opacity(0.72))
+                .fill(.black.opacity(isDropTargeted ? 0.84 : 0.72))
                 .overlay(
                     Capsule()
-                        .strokeBorder(accentColor.opacity(0.55), lineWidth: 0.8)
+                        .strokeBorder((isDropTargeted ? Color.white : accentColor).opacity(isDropTargeted ? 0.85 : 0.55), lineWidth: isDropTargeted ? 1.1 : 0.8)
                 )
         )
         .shadow(color: .black.opacity(0.28), radius: 8, y: 3)

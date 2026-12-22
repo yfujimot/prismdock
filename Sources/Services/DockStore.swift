@@ -14,8 +14,10 @@ final class DockStore {
     var isUserMinimized: Bool = false
     var isAutoDodging: Bool = false
     var isPeekingOverlappingWindow: Bool = false
+    var isDraggingExternalItem: Bool = false
 
     var isEffectivelyMinimized: Bool {
+        if isDraggingExternalItem { return false }
         if isUserMinimized { return true }
         if isAutoDodging && !isPeekingOverlappingWindow { return true }
         return false
