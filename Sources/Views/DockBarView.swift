@@ -432,7 +432,9 @@ struct DockBarView: View {
         let size = store.settings.iconSize
         let _ = store.iconRevision
         let customAppearance = store.customAppearances[app.bundleIdentifier]
-        let iconImage = IconCache.shared.icon(for: app.bundleIdentifier, bundleURL: app.bundleURL, customAppearance: customAppearance)
+        let iconImage = app.isTrash
+            ? NSWorkspace.shared.icon(forFile: app.bundleURL?.path ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash").path)
+            : IconCache.shared.icon(for: app.bundleIdentifier, bundleURL: app.bundleURL, customAppearance: customAppearance)
 
         VStack(spacing: 3) {
             Button {
@@ -510,6 +512,9 @@ struct DockBarView: View {
                 dropTargetedAppID = nil
                 store.isDraggingExternalItem = false
                 guard !urls.isEmpty else { return false }
+                if app.isTrash {
+                    return store.moveItemsToTrash(urls)
+                }
                 store.openFiles(urls, with: app)
                 return true
             } isTargeted: { targeted in

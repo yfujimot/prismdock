@@ -481,6 +481,7 @@ struct DockAppItem: Identifiable, Equatable, Hashable {
     var lastUsedDate: Date
     var isPinned: Bool
     var processIdentifier: pid_t?
+    var isTrash: Bool = false
 
     var hasActiveSession: Bool {
         isRunning && (isFrontmost || (!isHidden && activeWindowCount > 0))

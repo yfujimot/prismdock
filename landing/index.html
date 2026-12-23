@@ -956,6 +956,14 @@
     will-change: transform;
   }
 
+  .recency-demo-section { padding: 18px 0 64px; }
+  .recency-demo-frame { max-width: 960px; margin: 0 auto; }
+  .recency-demo-copy { text-align: center; margin: 0 auto 18px; max-width: 720px; }
+  .recency-demo-copy h2 { font-size: clamp(26px, 4vw, 40px); line-height: 1.1; letter-spacing: -0.035em; margin: 0 0 10px; color: #fff; }
+  .recency-demo-copy p { color: var(--text-muted); font-size: 15px; }
+  .recency-video-shell video { width: 100%; height: auto; aspect-ratio: 1530 / 290; object-fit: contain; background: #070912; }
+  @media (prefers-reduced-motion: reduce) { .recency-video-shell video { animation: none; } }
+
   .float-pod-1 { transform: translateX(-22px) rotate(-1.2deg) scale(1.04); z-index: 4; }
   .float-pod-2 { transform: translateX(26px) rotate(1.0deg) scale(1.01); z-index: 3; }
   .float-pod-3 { transform: translateX(-10px) rotate(-0.6deg) scale(0.97); z-index: 2; }
@@ -1591,6 +1599,21 @@
           <div class="capture-progress">
             <div class="capture-progress-bar" id="captureProgressBar"></div>
           </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="recency-demo-section" id="recency-demo" aria-labelledby="recencyDemoTitle">
+    <div class="container">
+      <div class="recency-demo-copy">
+        <span class="eyebrow">Automatic recency sorting</span>
+        <h2 id="recencyDemoTitle">Open an app. It moves to the front.</h2>
+        <p>With recent-use sorting on, PrismDock moves the app you just opened to the front of its segment, so active tools stay one click away.</p>
+      </div>
+      <div class="capture-frame recency-demo-frame">
+        <div class="capture-video-shell recency-video-shell">
+          <video id="recencyDemoVideo" src="prismdock-recency-demo.mp4" poster="prismdock-recency-poster.png" loop muted playsinline preload="metadata" aria-label="Real Mac screen recording of PrismDock moving a recently opened app to the front of its segment"></video>
         </div>
       </div>
     </div>
@@ -2773,7 +2796,37 @@
     });
   }
 
+  const recencyDemoVideo = document.getElementById("recencyDemoVideo");
+  if (recencyDemoVideo && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+    recencyDemoVideo.play().catch(() => {});
+  }
+
   window.addEventListener("resize", () => { updateAllSliders(true); parallaxDirty = true; });
+
+  // GA4: add the site's Measurement ID here (format: G-XXXXXXXXXX).
+  // The tag stays completely unloaded until a real ID is supplied.
+  const GA4_MEASUREMENT_ID = "";
+  if (/^G-[A-Z0-9]+$/.test(GA4_MEASUREMENT_ID)) {
+    window.dataLayer = window.dataLayer || [];
+    window.gtag = window.gtag || function gtag() { window.dataLayer.push(arguments); };
+    window.gtag("js", new Date());
+    window.gtag("config", GA4_MEASUREMENT_ID);
+
+    const gaScript = document.createElement("script");
+    gaScript.async = true;
+    gaScript.src = `https://www.googletagmanager.com/gtag/js?id=${encodeURIComponent(GA4_MEASUREMENT_ID)}`;
+    document.head.appendChild(gaScript);
+
+    document.querySelectorAll("[data-checkout-plan]").forEach(button => {
+      button.addEventListener("click", () => {
+        window.gtag("event", "begin_checkout", {
+          currency: "USD",
+          item_name: button.dataset.checkoutPlan || "PrismDock",
+          item_category: "one_time_license"
+        });
+      });
+    });
+  }
 
   renderSuggestionChips();
   renderDockStructure();

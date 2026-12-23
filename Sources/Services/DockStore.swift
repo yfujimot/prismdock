@@ -278,6 +278,30 @@ final class DockStore {
             }
         }
 
+        // Trash is a Finder destination rather than a normal NSRunningApplication.
+        // Keep a first-class item in the catch-all, or first enabled segment.
+        let trashID = "com.apple.finder.trash"
+        let trashURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
+        let trashSegment = enabledSegments.first(where: { $0.pinnedBundleIDs.contains(trashID) })
+            ?? catchAllSegment
+            ?? enabledSegments.first
+        if let trashSegment {
+            buckets[trashSegment.id, default: []].append(DockAppItem(
+                bundleIdentifier: trashID,
+                name: "Trash",
+                bundleURL: trashURL,
+                category: "system-utility",
+                isRunning: false,
+                isFrontmost: false,
+                isHidden: false,
+                activeWindowCount: 0,
+                lastUsedDate: .distantPast,
+                isPinned: trashSegment.pinnedBundleIDs.contains(trashID),
+                processIdentifier: nil,
+                isTrash: true
+            ))
+        }
+
         // 4. Sort items inside each segment according to active sessions & last-used mode
         var result: [BucketedSegment] = []
         for segment in enabledSegments {
@@ -369,6 +393,10 @@ final class DockStore {
     // MARK: - App Interactions
 
     func activateOrLaunch(app: DockAppItem) {
+        if app.isTrash {
+            openTrash()
+            return
+        }
         lastUsedTimestamps[app.bundleIdentifier] = Date()
         scheduleSave()
 
@@ -391,9 +419,32 @@ final class DockStore {
         refreshLiveState()
     }
 
+    func openTrash() {
+        let trashURL = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent(".Trash", isDirectory: true)
+        NSWorkspace.shared.open(trashURL)
+    }
+
+    func moveItemsToTrash(_ urls: [URL]) -> Bool {
+        var movedAny = false
+        for url in urls {
+            do {
+                _ = try FileManager.default.trashItem(at: url, resultingItemURL: nil)
+                movedAny = true
+            } catch {
+                NSLog("PrismDock could not move item to Trash: %@", error.localizedDescription)
+            }
+        }
+        return movedAny
+    }
+
     /// Spring-loaded activation while dragging any item over an app icon (matches native macOS Dock).
     /// Brings the target app (and all its windows) to front without interrupting the active drag session.
     func springLoadActivateApp(bundleID: String) {
+        if bundleID == "com.apple.finder.trash" {
+            springLoadedBundleID = bundleID
+            openTrash()
+            return
+        }
         lastUsedTimestamps[bundleID] = Date()
         scheduleSave()
         springLoadedBundleID = bundleID
